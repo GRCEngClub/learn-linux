@@ -1,4 +1,4 @@
-# learn-linux
+# Learn Linux
 
 Learn Linux by collecting audit evidence: short, hands-on drills on a real Linux machine that runs in your
 browser tab. Built for the GRC Engineering Club.

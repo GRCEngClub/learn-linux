@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-11-28T20:39:09.475Z",
+        "reason": "GRCEngClub design system (BRAND.md) mandates Inter 400/500; user asked to follow that system"
+      }
+    ]
+  }
+}
