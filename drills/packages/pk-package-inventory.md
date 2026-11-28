@@ -25,7 +25,7 @@ steps:
       grep -qF -- "$v" /home/user/evidence/openssl-version.txt
     hints:
       - The inventory you just saved has a line for `openssl`; patch checks compare that version with the vendor advisory.
-      - "`grep '^openssl-[0-9]'` finds the package itself, not `openssl-dev` or `libssl`. Or ask apk: `apk info -v openssl`."
+      - "`grep '^openssl-[0-9]'` finds the package itself, not `openssl-doc` or `libssl`. Or ask apk: `apk list -I openssl`."
       - grep '^openssl-[0-9]' ~/evidence/packages.txt | sed 's/^openssl-//' > FILE
     answer: grep '^openssl-[0-9]' ~/evidence/packages.txt | sed 's/^openssl-//' > ~/evidence/openssl-version.txt
 ---
