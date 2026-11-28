@@ -1,6 +1,6 @@
 {
-  "tag": "disk-a478bf4b60c3",
-  "sha256": "a478bf4b60c3f0f035c4092d1ce361de11346c7d68a726306d630297173114fe",
-  "bytes": 27376134,
+  "tag": "disk-4e1e5f55bf5f",
+  "sha256": "4e1e5f55bf5fe325926f935d28c433eec01c48d991153c7f3e089ff40278ef0f",
+  "bytes": 27380992,
   "unkernel": "0.2.0-261127-3b71fa5"
 }

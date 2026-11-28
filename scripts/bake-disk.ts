@@ -47,6 +47,36 @@ await sh("echo '%wheel ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/wheel && chmod 
 // The learner works in bash, with an evidence folder for drill output.
 await sh("usermod -s /bin/bash user && install -d -o user -g user /home/user/evidence");
 await sh("ssh-keygen -A -q");
+
+// Make it feel like a production server a GRC engineer would SSH into, not a demo VM: a real hostname
+// (the page sets it at boot, see src/machine.ts), the usual user@host:~$ prompt, and an authorized-use
+// login banner (the AC-8 system use notification, in /etc/motd and in /etc/issue.net for sshd).
+await sh("echo app-prod-01 > /etc/hostname && (grep -q app-prod-01 /etc/hosts || echo '127.0.1.1 app-prod-01' >> /etc/hosts)");
+// unkernel's base image forces a `~ ⇒` prompt; drop only its PS1, keep the ENV it exports for sh.
+await sh("sed -i -e '/^PS1=/d' -e 's/^export PS1 /export /' /etc/profile.d/kw-prompt.sh && ! grep -q PS1 /etc/profile.d/kw-prompt.sh");
+await sh(String.raw`cat > /etc/profile.d/zz-prompt.sh <<'EOF'
+# The prompt most servers show: user@host:path$, green for a user and red for root (# instead of $).
+if [ -n "$BASH_VERSION" ]; then
+  if [ "$(id -u)" -eq 0 ]; then _c='1;31'; else _c='1;32'; fi
+  PS1="\[\e[$_c""m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\\$ "
+  unset _c
+else
+  PS1='\u@\h:\w\$ '
+fi
+EOF`);
+const BANNER = [
+  "Authorized use only. Activity on this system is monitored and logged.",
+  "By continuing you consent to this monitoring. Disconnect now if you are not authorized.",
+].join("\n");
+await sh(`printf '%s\\n' '${BANNER}' > /etc/issue.net`);
+// The banner is practice material, so the motd says plainly (dimmed) that none of it is true here.
+const PRACTICE_NOTE = "Practice banner: nothing here is monitored or logged. This machine runs only in your browser.";
+await sh(`{ printf '%s\\n\\n' '${BANNER}'; printf '  host   app-prod-01 (production)\\n  os     Alpine Linux %s\\n\\n' "$(cat /etc/alpine-release)"; printf '\\033[2m%s\\033[0m\\n\\n' '${PRACTICE_NOTE}'; } > /etc/motd`);
+// sshd prints the motd once per login; the page's terminal is a login shell, so print it there,
+// but not again for `sudo -i` or a nested login shell, which never show it on a real server.
+await sh(String.raw`cat > /etc/profile.d/zz-motd.sh <<'EOF'
+case $- in *i*) [ -z "$SUDO_USER" ] && [ "$SHLVL" = 1 ] && [ -r /etc/motd ] && cat /etc/motd ;; esac
+EOF`);
 await sh("rm -rf /var/cache/apk/* /tmp/*; sync");
 console.log(await sh("apk info | wc -l | sed 's/$/ packages installed/'; df -h /data | tail -1"));
 

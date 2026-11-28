@@ -30,6 +30,8 @@ export async function bootMachine(status: BootStatus): Promise<KernelHandle> {
   // application/gzip, which it leaves alone. The file is the plain erofs image; it is not gzipped.
   const vm = await createKernel({ distro: asset("alpine.erofs.gz"), disks: [data] });
   await vm.exec("true", []); // the guest is ready once a program runs
+  // The kernel boots as "unkernel"; give it the server's own name from the disk (app-prod-01).
+  await vm.exec("hostname", ["-F", "/etc/hostname"], { user: "root" }).catch(() => {});
   return vm;
 }
 
