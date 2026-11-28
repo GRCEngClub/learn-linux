@@ -37,7 +37,20 @@ const clock = (ms: number) => {
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
-const levelLabel = { beginner: "Beginner", practitioner: "Practitioner" } as const;
+const levelLabel = { beginner: "beginner", practitioner: "practitioner" } as const;
+
+// Lucide line icons (lucide.dev, ISC), inlined so the page makes no CDN requests.
+const ICONS = {
+  arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  arrowRight: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  terminal: '<path d="M12 19h8"/><path d="m4 17 6-6-6-6"/>',
+  pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+  play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+} as const;
+const icon = (name: keyof typeof ICONS) => `<svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const tags = (d: Drill) => d.controls.map((c) => `<span class="tag">${esc(c)}</span>`).join("");
 
 export class UI {
   private engine: Engine;
@@ -87,9 +100,17 @@ export class UI {
   private async startTerminal() {
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
-      fontSize: 14,
-      cursorBlink: true,
-      theme: { background: "#0f1419", foreground: "#e6e1cf", cursor: "#f29718", selectionBackground: "#253340" },
+      fontSize: 13,
+      lineHeight: 1.35,
+      cursorBlink: false,
+      // The graphite ramp from the design system; orange only on the cursor.
+      theme: {
+        background: "#1C1B19", foreground: "#EFE9DE", cursor: "#E8650A", cursorAccent: "#1C1B19", selectionBackground: "#2B2925",
+        black: "#2B2925", brightBlack: "#8A847A", white: "#AAA398", brightWhite: "#EFE9DE",
+        green: "#4CC38A", brightGreen: "#4CC38A", red: "#E5484D", brightRed: "#E5484D",
+        yellow: "#FF8533", brightYellow: "#FF8533", blue: "#AAA398", brightBlue: "#EFE9DE",
+        magenta: "#AAA398", brightMagenta: "#EFE9DE", cyan: "#AAA398", brightCyan: "#EFE9DE",
+      },
       scrollback: 5000,
     });
     const fit = new FitAddon();
@@ -106,7 +127,7 @@ export class UI {
 
   private async spawnShell() {
     const term = this.term!;
-    const pty = await this.vm.spawn("bash", ["-l"], { user: LEARNER, cols: term.cols, rows: term.rows, env: { PS1: "\\[\\e[32m\\]\\u@lab\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]\\$ " } });
+    const pty = await this.vm.spawn("bash", ["-l"], { user: LEARNER, cols: term.cols, rows: term.rows, env: { PS1: "\\[\\e[90m\\]\\u@lab\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]\\$ " } });
     const enc = new TextEncoder();
     const input = term.onData((d) => void pty.write(enc.encode(d)));
     const resize = term.onResize(({ cols, rows }) => pty.resize(cols, rows));
@@ -196,20 +217,25 @@ export class UI {
       .filter((l) => l.drills.length);
     return `
       <section class="intro">
-        <h1>Learn Linux by collecting audit evidence</h1>
-        <p>Each drill is a small task on a real Linux machine running in this tab: find the evidence a control
-        asks for, save it, and fix what you find. Type the commands in the terminal; <strong>Check</strong> tells you
-        which steps are done. Nothing to install, and your work is saved in this browser.</p>
-        <p class="progress-line">${done.size} of ${total} drills passed</p>
+        <div class="meta">Linux drills for audit evidence</div>
+        <h1>Collect the evidence a control asks for, on a real Linux machine</h1>
+        <p>Each drill is a small task on a Linux machine running in this tab: find the evidence, save it, and fix
+        what you find. Type the commands in the terminal, then <strong>Check</strong> shows which steps are done.
+        Nothing to install, and your work stays in this browser.</p>
+        <div class="progress">
+          <div class="progress-figure"><b>${done.size}</b><span>of ${total} drills passed</span></div>
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.size}"><i style="width:${total ? (done.size / total) * 100 : 0}%"></i></div>
+        </div>
       </section>
-      ${running ? `<section class="callout"><span>In progress: <strong>${esc(running.title)}</strong></span>
-        <button class="primary" data-act="continue">Continue</button></section>` : ""}
-      ${due.length ? `<section class="callout due"><span>Due for review: ${due.map((d) => `<strong>${esc(d.title)}</strong>`).join(", ")}</span>
-        <button class="primary" data-act="start" data-id="${due[0].id}">Review ${esc(due[0].title)}</button></section>` : ""}
+      ${running ? `<section class="callout"><div><div class="meta">In progress</div><div class="callout-text">${esc(running.title)}</div></div>
+        <button class="primary" data-act="continue">Continue ${icon("arrowRight")}</button></section>` : ""}
+      ${due.length ? `<section class="callout due"><div><div class="meta">Due for review</div><div class="callout-text">${due.map((d) => esc(d.title)).join(", ")}</div></div>
+        <button class="${running ? "" : "primary"}" data-act="start" data-id="${due[0].id}">Review ${esc(due[0].title)}</button></section>` : ""}
       <section class="lessons">
         ${lessons.map((l) => `
           <article class="lesson">
-            <header><h2>${esc(l.title)}</h2><p>${esc(l.blurb)}</p></header>
+            <header><h2>${esc(l.title)}</h2><span class="meta tabular">${l.drills.filter((d) => done.has(d.id)).length}/${l.drills.length}</span></header>
+            <p class="blurb">${esc(l.blurb)}</p>
             <ul>${l.drills.map((d) => this.drillRow(d)).join("")}</ul>
           </article>`).join("")}
       </section>`;
@@ -217,13 +243,13 @@ export class UI {
 
   private drillRow(d: Drill) {
     const r = this.lastResult(d.id);
-    const status = !r ? "" : r.pass ? `<span class="badge pass">Passed in ${clock(r.seconds * 1000)}</span>` : `<span class="badge miss">Try again</span>`;
+    const status = !r ? "" : r.pass ? `<span class="status pass"><span class="dot"></span>passed in ${clock(r.seconds * 1000)}</span>` : `<span class="status miss"><span class="dot"></span>not yet</span>`;
     return `<li class="drill-row">
       <div>
         <div class="drill-title">${esc(d.title)}</div>
-        <div class="meta"><span class="level ${d.level}">${levelLabel[d.level]}</span>${d.controls.map((c) => `<span class="control">${esc(c)}</span>`).join("")}${status}</div>
+        <div class="meta">${tags(d)}<span>${levelLabel[d.level]}</span>${status}</div>
       </div>
-      <button data-act="start" data-id="${d.id}">${r ? "Again" : "Start"}</button>
+      <button class="small" data-act="start" data-id="${d.id}">${r ? "Again" : "Start"}</button>
     </li>`;
   }
 
@@ -233,8 +259,8 @@ export class UI {
     if (!d) return `<p>Pick a drill.</p><button data-act="home">Back to drills</button>`;
     const head = `
       <div class="drill-head">
-        <button class="link" data-act="home">← All drills</button>
-        <div class="meta"><span class="level ${d.level}">${levelLabel[d.level]}</span>${d.controls.map((c) => `<span class="control">${esc(c)}</span>`).join("")}</div>
+        <button class="link" data-act="home">${icon("arrowLeft")}All drills</button>
+        <div class="meta">${tags(d)}<span>${levelLabel[d.level]}</span><span aria-hidden="true">·</span><span>${clock(d.targetSeconds * 1000)} target</span></div>
         <h1>${esc(d.title)}</h1>
       </div>`;
     if (p.phase === "setting-up") return `${head}<p class="busy">Setting up the machine…</p>`;
@@ -245,12 +271,13 @@ export class UI {
     const steps = d.steps
       .map((s, i) => {
         const state = p.passed[i] ? "passed" : i === cur ? "current" : "todo";
-        const icon = state === "passed" ? "✓" : state === "current" ? "▶" : "○";
+        const mark = state === "passed" ? icon("check") : "";
+        const label = state === "passed" ? "Done" : state === "current" ? "Current step" : "Not started";
         const hints = p.hints.filter((h) => h.step === i).sort((a, b) => a.level - b.level);
         const failed = p.lastCheck?.results[i];
         const showFail = state === "current" && failed && !failed.pass && failed.output;
         return `<li class="step ${state}">
-          <span class="icon" aria-hidden="true">${icon}</span>
+          <span class="state" role="img" aria-label="${label}">${mark}</span>
           <div>
             <div class="step-text">${inline(s.text)}</div>
             ${hints.map((h) => `<div class="hint ${h.level === 4 ? "answer" : ""}"><span class="hint-level">${h.level === 4 ? "Answer" : `Hint ${h.level}`}</span>${h.level >= 3 ? `<pre class="code">${esc(h.text)}</pre>` : inline(h.text)}</div>`).join("")}
@@ -262,9 +289,9 @@ export class UI {
     const shown = new Set(p.hints.filter((h) => h.step === cur).map((h) => h.level));
     const step = d.steps[cur];
     const hintBtn = (lvl: number, label: string) =>
-      step && (lvl === 4 || step.hints[lvl - 1]) ? `<button data-act="hint" data-level="${lvl}" ${shown.has(lvl) || (lvl > 1 && lvl < 4 && !shown.has(lvl - 1)) ? "disabled" : ""}>${label}</button>` : "";
-    const warnings = (p.lastCheck?.warnings ?? []).map((w) => `<div class="warning">⚠ ${inline(w)}</div>`).join("");
-    const checked = p.lastCheck ? `<span class="checked">Checked ${new Date(p.lastCheck.at).toLocaleTimeString()}: ${p.passed.filter(Boolean).length}/${d.steps.length} steps</span>` : "";
+      step && (lvl === 4 || step.hints[lvl - 1]) ? `<button class="small" data-act="hint" data-level="${lvl}" ${shown.has(lvl) || (lvl > 1 && lvl < 4 && !shown.has(lvl - 1)) ? "disabled" : ""}>${label}</button>` : "";
+    const warnings = (p.lastCheck?.warnings ?? []).map((w) => `<div class="warning">${icon("alert")}<div>${inline(w)}</div></div>`).join("");
+    const checked = p.lastCheck ? `<span class="checked">${p.passed.filter(Boolean).length}/${d.steps.length} steps · checked ${new Date(p.lastCheck.at).toLocaleTimeString()}</span>` : "";
 
     if (d.type === "recall") {
       return `${head}<div class="task">${md(d.task)}</div>
@@ -273,9 +300,9 @@ export class UI {
         : `<div class="actions"><button class="primary" data-act="reveal">Show the answer</button></div>`}`;
     }
     return `${head}
-      <div class="timer"><span id="clock">${clock(elapsedMs(p))}</span> / ${clock(d.targetSeconds * 1000)}
-        <button class="link" data-act="pause">${p.pausedAt ? "Resume clock" : "Pause clock"}</button></div>
-      ${p.error ? `<div class="warning">⚠ ${esc(p.error)}</div>` : ""}
+      <div class="timer"><span class="figure"><span id="clock">${clock(elapsedMs(p))}</span> / ${clock(d.targetSeconds * 1000)}</span>
+        <button class="link" data-act="pause">${p.pausedAt ? `${icon("play")}Resume clock` : `${icon("pause")}Pause clock`}</button></div>
+      ${p.error ? `<div class="warning">${icon("alert")}<div>${esc(p.error)}</div></div>` : ""}
       <div class="task">${md(d.task)}</div>
       <ol class="steps">${steps}</ol>
       ${warnings}
@@ -286,7 +313,7 @@ export class UI {
       <div class="actions hints">
         <span>Stuck?</span>${hintBtn(1, "Hint 1: the idea")}${hintBtn(2, "Hint 2: where to look")}${hintBtn(3, "Hint 3: the pattern")}${hintBtn(4, "Show the answer")}
       </div>
-      <div class="actions minor"><button class="link" data-act="focus-term">Go to terminal</button><button class="link" data-act="giveup">Give up</button></div>`;
+      <div class="actions minor"><button class="link" data-act="focus-term">${icon("terminal")}Go to terminal</button><button class="link" data-act="giveup">Give up</button></div>`;
   }
 
   private doneView(d: Drill) {
@@ -303,7 +330,7 @@ export class UI {
     const next = review ? ` Next review: ${new Date(review.dueAt).toLocaleDateString()}.` : "";
     const nextDrill = this.engine.drills[this.engine.drills.indexOf(d) + 1];
     return `<div class="result ${r.pass ? "pass" : "miss"}">
-        <h2>${r.pass ? "Passed" : "Not yet"}</h2>
+        <h2><span class="status ${r.pass ? "pass" : "miss"}"><span class="dot"></span></span>${r.pass ? "Passed" : "Not yet"}</h2>
         <p>${why}${next}</p>
       </div>
       <div class="task answer"><h3>One way to do it</h3>${md(d.answer)}</div>

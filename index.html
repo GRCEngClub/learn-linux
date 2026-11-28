@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Learn Linux</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#111110">
+<title>Learn Linux · GRC Engineering Club</title>
 <meta name="description" content="Hands-on Linux drills for GRC people: collect audit evidence on a real Linux machine in your browser.">
+<link rel="icon" href="./logo.jpeg">
 </head>
 <body data-view="home">
   <header class="top">
-    <a class="brand" href="./">learn-linux <span>GRC Engineering Club</span></a>
+    <a class="brand" href="./" aria-label="Learn Linux, GRC Engineering Club"><img src="./logo.jpeg" alt="" width="28" height="28"><b>Learn Linux</b><span>GRC Engineering Club</span></a>
     <details class="menu">
-      <summary>Settings</summary>
+      <summary><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>Settings</summary>
       <div class="menu-body">
         <button id="reset-machine">Reset the Linux machine</button>
         <button id="reset-progress">Forget my progress</button>
@@ -19,9 +21,28 @@
   </header>
   <div class="layout">
     <main id="main"></main>
-    <section class="term-pane" aria-label="Terminal"><div id="terminal"></div></section>
+    <section class="term-pane" aria-label="Terminal">
+      <div class="term-window">
+        <div class="term-bar">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="title">user@lab · alpine · bash</span>
+          <span class="status pass"><span class="dot"></span><span id="term-status">running in this tab</span></span>
+        </div>
+        <div id="terminal"></div>
+      </div>
+    </section>
   </div>
-  <div id="boot" class="boot"><div class="boot-card"><div class="spinner" aria-hidden="true"></div><p id="boot-msg">Starting…</p></div></div>
+  <div id="boot" class="boot">
+    <div class="boot-card">
+      <div class="term-bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="title">Learn Linux · boot</span>
+        <span class="status"><span class="dot"></span>starting</span>
+      </div>
+      <p id="boot-msg" role="status">Starting</p>
+      <div class="boot-bar" aria-hidden="true"><i></i></div>
+    </div>
+  </div>
   <div id="toast" class="toast" role="status" hidden></div>
   <script type="module" src="./src/main.ts"></script>
 </body>
