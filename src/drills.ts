@@ -1,0 +1,143 @@
+// Drills are Markdown files with YAML frontmatter (see docs/writing-drills.md).
+// This module only parses text, so it works in the browser (drills bundled by Vite) and in Node (the validator).
+//
+//   ---
+//   id: pm-world-writable
+//   type: task                # task | recall
+//   lesson: permissions       # see LESSONS
+//   controls: [AC-3, CM-6]    # NIST SP 800-53 controls the drill gathers evidence for
+//   level: beginner           # beginner | practitioner
+//   target_seconds: 300
+//   setup: | ...              # builds the scenario (bash, as root)
+//   cleanup: | ...
+//   steps:
+//     - text: Find every world-writable file under /srv
+//       check: test -f /home/user/evidence/world-writable.txt
+//       hints: [concept, where to look, command pattern]
+//       answer: find /srv -type f -perm -0002 > ~/evidence/world-writable.txt
+//   warnings:                 # optional; a failing check shows its text
+//     - check: test -e /srv/app/config.ini
+//       text: The config file is gone. Fix the permission, do not delete the file.
+//   ---
+//   Task text for the learner.
+//   <!-- answer -->
+//   Full answer.
+import { parse } from "yaml";
+
+export const LESSONS = {
+  evidence: { title: "Finding evidence", blurb: "find, grep and pipes" },
+  accounts: { title: "Accounts and sudo", blurb: "users, groups, least privilege" },
+  permissions: { title: "File permissions", blurb: "modes, SUID, world-writable files" },
+  ssh: { title: "SSH hardening", blurb: "sshd configuration checks" },
+  logs: { title: "Logs", blurb: "/var/log, syslog, timelines" },
+  packages: { title: "Package inventory", blurb: "what is installed, which version" },
+  integrity: { title: "File integrity", blurb: "sha256sum baselines" },
+  tls: { title: "TLS certificates", blurb: "openssl, expiry, key sizes" },
+  mounts: { title: "Mount options", blurb: "noexec, nodev, nosuid" },
+  scheduling: { title: "Scheduled jobs", blurb: "cron" },
+} as const;
+export type Lesson = keyof typeof LESSONS;
+export type Level = "beginner" | "practitioner";
+
+export interface Step {
+  text: string;
+  check: string;
+  hints: string[];
+  answer?: string;
+}
+
+export interface Drill {
+  id: string;
+  file: string;
+  type: "task" | "recall";
+  lesson: Lesson;
+  controls: string[];
+  level: Level;
+  title: string;
+  task: string;
+  answer: string;
+  targetSeconds: number;
+  checkTimeout: number;
+  setup?: string;
+  cleanup?: string;
+  steps: Step[];
+  warnings: { check: string; text: string }[];
+}
+
+const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/;
+const CONTROL = /^[A-Z]{2}-\d+(\(\d+\))?$/;
+
+export function parseDrill(source: string, file: string): Drill {
+  const m = FRONTMATTER.exec(source.replace(/\r\n/g, "\n"));
+  if (!m) throw new Error(`${file}: missing --- frontmatter ---`);
+  const fm = parse(m[1]) as Record<string, any>;
+  const [taskPart, answerPart = ""] = m[2].split("<!-- answer -->");
+  const task = taskPart.trim();
+  for (const key of ["id", "type", "lesson"]) if (!fm[key]) throw new Error(`${file}: missing ${key}`);
+  if (!(fm.lesson in LESSONS)) throw new Error(`${file}: unknown lesson ${fm.lesson}`);
+  if (fm.type !== "task" && fm.type !== "recall") throw new Error(`${file}: type must be task or recall`);
+  const level = fm.level ?? "beginner";
+  if (level !== "beginner" && level !== "practitioner") throw new Error(`${file}: level must be beginner or practitioner`);
+  const controls: string[] = (fm.controls ?? []).map(String);
+  for (const c of controls) if (!CONTROL.test(c)) throw new Error(`${file}: control ${c} is not like AC-6 or AC-3(3)`);
+
+  let steps: Step[] = (fm.steps ?? []).map((s: any, i: number) => {
+    if (!s.text || !s.check) throw new Error(`${file}: step ${i + 1} needs text and check`);
+    return { text: String(s.text), check: String(s.check), hints: (s.hints ?? []).map(String), answer: s.answer && String(s.answer) };
+  });
+  if (steps.length === 0 && fm.type === "task") {
+    if (!fm.check) throw new Error(`${file}: a task needs check or steps`);
+    steps = [{ text: firstSentence(task), check: String(fm.check), hints: (fm.hints ?? []).map(String) }];
+  }
+  return {
+    id: String(fm.id),
+    file,
+    type: fm.type,
+    lesson: fm.lesson,
+    controls,
+    level,
+    title: String(fm.title ?? titleFromId(fm.id)),
+    task,
+    answer: answerPart.trim(),
+    targetSeconds: Number(fm.target_seconds ?? 300),
+    checkTimeout: Number(fm.check_timeout ?? 10),
+    setup: fm.setup,
+    cleanup: fm.cleanup,
+    steps,
+    warnings: (fm.warnings ?? []).map((w: any) => ({ check: String(w.check), text: String(w.text) })),
+  };
+}
+
+/** Parse a set of drill files ({ path: source }), sorted by lesson order then path; ids must be unique. */
+export function parseDrills(files: Record<string, string>): Drill[] {
+  const order = Object.keys(LESSONS);
+  const drills = Object.entries(files)
+    .map(([file, src]) => parseDrill(src, file))
+    .sort((a, b) => order.indexOf(a.lesson) - order.indexOf(b.lesson) || a.file.localeCompare(b.file));
+  const seen = new Set<string>();
+  for (const d of drills) {
+    if (seen.has(d.id)) throw new Error(`duplicate drill id ${d.id}`);
+    seen.add(d.id);
+  }
+  return drills;
+}
+
+/** The runnable part of an answer: fenced code if there is any, otherwise the whole text. */
+export function answerScript(answer: string) {
+  const fenced = [...answer.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  return fenced.length ? fenced.join("\n") : answer;
+}
+
+function firstSentence(text: string) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const end = flat.search(/[.!?](\s|$)/);
+  return end > 0 ? flat.slice(0, end + 1) : flat;
+}
+
+function titleFromId(id: string) {
+  return String(id)
+    .replace(/^[a-z]{2}-/, "")
+    .replace(/-/g, " ")
+    .replace(/\b(ssh|tls|suid|sha256|cron)\b/g, (w) => w.toUpperCase())
+    .replace(/^\w/, (c) => c.toUpperCase());
+}

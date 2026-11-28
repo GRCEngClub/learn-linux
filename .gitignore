@@ -1,0 +1,11 @@
+node_modules/
+dist/
+spikes/out/
+spikes/browser/public/
+public/alpine.erofs*
+public/data.kwsparse.gz
+.playwright-mcp/
+.cache/
+
+# Screenshots and scratch output from testing
+/*.png

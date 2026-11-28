@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn Linux</title>
+<meta name="description" content="Hands-on Linux drills for GRC people: collect audit evidence on a real Linux machine in your browser.">
+</head>
+<body data-view="home">
+  <header class="top">
+    <a class="brand" href="./">learn-linux <span>GRC Engineering Club</span></a>
+    <details class="menu">
+      <summary>Settings</summary>
+      <div class="menu-body">
+        <button id="reset-machine">Reset the Linux machine</button>
+        <button id="reset-progress">Forget my progress</button>
+      </div>
+    </details>
+  </header>
+  <div class="layout">
+    <main id="main"></main>
+    <section class="term-pane" aria-label="Terminal"><div id="terminal"></div></section>
+  </div>
+  <div id="boot" class="boot"><div class="boot-card"><div class="spinner" aria-hidden="true"></div><p id="boot-msg">Starting…</p></div></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
