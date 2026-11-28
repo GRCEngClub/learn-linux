@@ -127,7 +127,7 @@ export class UI {
 
   private async spawnShell() {
     const term = this.term!;
-    const pty = await this.vm.spawn("bash", ["-l"], { user: LEARNER, cols: term.cols, rows: term.rows, env: { PS1: "\\[\\e[90m\\]\\u@lab\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]\\$ " } });
+    const pty = await this.vm.spawn("bash", ["-l"], { user: LEARNER, cols: term.cols, rows: term.rows }); // the prompt and login banner come from the disk, as on a real server
     const enc = new TextEncoder();
     const input = term.onData((d) => void pty.write(enc.encode(d)));
     const resize = term.onResize(({ cols, rows }) => pty.resize(cols, rows));
