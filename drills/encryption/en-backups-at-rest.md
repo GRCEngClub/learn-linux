@@ -2,7 +2,7 @@
 id: en-backups-at-rest
 type: task
 lesson: encryption
-controls: [SC-28]
+controls: [SC-28, CIS 3.11, CSF PR.DS-11]
 level: beginner
 title: Encrypt backups at rest
 target_seconds: 480

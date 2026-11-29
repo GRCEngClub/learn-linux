@@ -2,7 +2,7 @@
 id: ac-sudoers-least-privilege
 type: task
 lesson: accounts
-controls: [AC-2, AC-6]
+controls: [AC-2, AC-6, CIS 6.8, CSF PR.AA-05]
 level: practitioner
 title: Least privilege in sudoers
 target_seconds: 480

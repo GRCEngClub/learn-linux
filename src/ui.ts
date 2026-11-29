@@ -1,7 +1,7 @@
 // The page: a lesson list, and a drill view with the steps beside a real terminal.
 // Everything shown comes from the committed Progress document (redrawn on each change).
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
+import type { Terminal } from "@xterm/xterm";
+import type { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { KernelHandle } from "unkernel/web";
 import { LESSONS, type Drill } from "./drills.ts";
@@ -51,7 +51,7 @@ const ICONS = {
 } as const;
 const icon = (name: keyof typeof ICONS) => `<svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const tags = (d: Drill) => d.controls.map((c) => `<span class="tag">${esc(c)}</span>`).join("");
-const terminalKeys: Record<string, string> = { escape: "\x1b", tab: "\t", interrupt: "\x03", enter: "\r" };
+const terminalKeys: Record<string, string> = { escape: "\x1b", tab: "\t", interrupt: "\x03", enter: "\r", pipe: "|", redirect: ">", tilde: "~" };
 
 export class UI {
   private engine: Engine;
@@ -65,6 +65,7 @@ export class UI {
   private toast = document.getElementById("toast")!;
   private term?: Terminal;
   private fit?: FitAddon;
+  private terminalReady?: Promise<void>;
 
   constructor(engine: Engine, vm: KernelHandle) {
     this.engine = engine;
@@ -102,7 +103,7 @@ export class UI {
     });
     setInterval(() => this.tick(), 1000);
     this.draw();
-    await this.startTerminal();
+    if (this.view === "drill") await this.ensureTerminal();
   }
 
   say(msg: string, ms = 5000) {
@@ -114,7 +115,15 @@ export class UI {
 
   // ─── terminal ──────────────────────────────────────────────────────────
 
+  private ensureTerminal() {
+    return this.terminalReady ??= this.startTerminal().catch((error) => {
+      this.terminalReady = undefined;
+      throw error;
+    });
+  }
+
   private async startTerminal() {
+    const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
       fontSize: 13,
@@ -135,6 +144,14 @@ export class UI {
     term.open(this.termHost);
     this.term = term;
     this.fit = fit;
+    try {
+      await this.spawnShell();
+    } catch (error) {
+      term.dispose();
+      this.term = undefined;
+      this.fit = undefined;
+      throw error;
+    }
     const keys = document.getElementById("terminal-keys")!;
     keys.addEventListener("pointerdown", (e) => {
       if (document.activeElement === term.textarea && (e.target as HTMLElement).closest("button")) {
@@ -151,7 +168,6 @@ export class UI {
       if (this.termHost.offsetParent) fit.fit();
     }).observe(this.termHost);
     if (this.termHost.offsetParent) fit.fit();
-    await this.spawnShell();
   }
 
   private async spawnShell() {
@@ -195,6 +211,12 @@ export class UI {
     switch (act) {
       case "start":
         if (drill) {
+          try {
+            await this.ensureTerminal();
+          } catch (error) {
+            this.say(`Could not start the terminal: ${error}`);
+            break;
+          }
           // No draw here: the commit that starts the drill redraws (through watchDoc) with the new drill in it.
           this.view = "drill";
           this.setPanel("instructions");

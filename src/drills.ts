@@ -1,11 +1,11 @@
 // Drills are Markdown files with YAML frontmatter (see docs/writing-drills.md).
-// This module only parses text, so it works in the browser (drills bundled by Vite) and in Node (the validator).
+// This module only parses text, and is shared by Vite at build time and the Node validator.
 //
 //   ---
 //   id: pm-world-writable
 //   type: task                # task | recall
 //   lesson: permissions       # see LESSONS
-//   controls: [AC-3, CM-6]    # NIST SP 800-53 controls the drill gathers evidence for
+//   controls: [AC-3, CM-6]    # NIST SP 800-53, plus CIS and CSF mappings where relevant
 //   level: beginner           # beginner | practitioner
 //   target_seconds: 300
 //   setup: | ...              # builds the scenario (bash, as root)
@@ -33,7 +33,7 @@ export const LESSONS = {
   packages: { title: "Package inventory", blurb: "what is installed, which version" },
   integrity: { title: "File integrity", blurb: "sha256sum baselines" },
   tls: { title: "TLS certificates", blurb: "openssl, expiry, key sizes" },
-  encryption: { title: "Encryption", blurb: "protecting data at rest" },
+  encryption: { title: "Encryption", blurb: "cryptography settings and data at rest" },
   mounts: { title: "Mount options", blurb: "noexec, nodev, nosuid" },
   scheduling: { title: "Scheduled jobs", blurb: "cron" },
 } as const;
@@ -66,7 +66,7 @@ export interface Drill {
 }
 
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/;
-const CONTROL = /^[A-Z]{2}-\d+(\(\d+\))?$/;
+const CONTROL = /^(?:[A-Z]{2}-\d+(?:\(\d+\))?|CIS \d+\.\d+|CSF [A-Z]{2}\.[A-Z]{2}-\d{2})$/;
 
 export function parseDrill(source: string, file: string): Drill {
   const m = FRONTMATTER.exec(source.replace(/\r\n/g, "\n"));
@@ -80,7 +80,7 @@ export function parseDrill(source: string, file: string): Drill {
   const level = fm.level ?? "beginner";
   if (level !== "beginner" && level !== "practitioner") throw new Error(`${file}: level must be beginner or practitioner`);
   const controls: string[] = (fm.controls ?? []).map(String);
-  for (const c of controls) if (!CONTROL.test(c)) throw new Error(`${file}: control ${c} is not like AC-6 or AC-3(3)`);
+  for (const c of controls) if (!CONTROL.test(c)) throw new Error(`${file}: unknown control format: ${c}`);
 
   let steps: Step[] = (fm.steps ?? []).map((s: any, i: number) => {
     if (!s.text || !s.check) throw new Error(`${file}: step ${i + 1} needs text and check`);
@@ -111,10 +111,12 @@ export function parseDrill(source: string, file: string): Drill {
 
 /** Parse a set of drill files ({ path: source }), sorted by lesson order then path; ids must be unique. */
 export function parseDrills(files: Record<string, string>): Drill[] {
+  return orderDrills(Object.entries(files).map(([file, src]) => parseDrill(src, file)));
+}
+
+export function orderDrills(drills: Drill[]): Drill[] {
   const order = Object.keys(LESSONS);
-  const drills = Object.entries(files)
-    .map(([file, src]) => parseDrill(src, file))
-    .sort((a, b) => order.indexOf(a.lesson) - order.indexOf(b.lesson) || a.file.localeCompare(b.file));
+  drills.sort((a, b) => order.indexOf(a.lesson) - order.indexOf(b.lesson) || a.file.localeCompare(b.file));
   const seen = new Set<string>();
   for (const d of drills) {
     if (seen.has(d.id)) throw new Error(`duplicate drill id ${d.id}`);

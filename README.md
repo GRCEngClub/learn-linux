@@ -3,18 +3,19 @@
 Learn Linux by collecting audit evidence: short, hands-on drills on a real Linux machine that runs in your
 browser tab. Built for the GRC Engineering Club.
 
-> **Status: experimental.** 11 drills, one per lesson, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
+> **Status: experimental.** 13 drills across 11 lessons, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
 
 ## Who it is for
 
 GRC people who want to read and verify a server themselves, and engineers who want the controls view.
-Each drill is a small task framed by a NIST SP 800-53 control: find the evidence, save it to
+Each drill is a small task framed by a NIST SP 800-53 control, with related CIS Controls v8 safeguards and NIST CSF 2.0 outcomes: find the evidence, save it to
 `~/evidence/`, and fix what you find. You type every command; **Check** tells you which steps are done.
 
 Nothing to install: the machine is [unkernel](https://unkernel.dev), a Linux kernel compiled to
-WebAssembly, running Alpine Linux. Tested in Chrome; other browsers may work but are not tested yet
-([#4](https://github.com/GRCEngClub/learn-linux/issues/4)). Your files and progress stay in your browser
-(IndexedDB). The first visit downloads about 33 MB; later visits load from the browser cache.
+WebAssembly, running Alpine Linux. The terminal and drill checks have been exercised in Chromium,
+Firefox and WebKit. Browser-specific results are tracked in [#4](https://github.com/GRCEngClub/learn-linux/issues/4).
+Your files and progress stay in your browser
+(IndexedDB). The compressed practice disk is 19.6 MB. The terminal JavaScript loads when you start or resume a drill.
 
 ## Principles
 
@@ -41,17 +42,17 @@ see "A new tool for drills" in `docs/writing-drills.md` (bake, publish, commit `
 
 ## Lessons
 
-| Lesson | Controls |
+| Lesson | NIST SP 800-53 controls |
 |---|---|
 | Finding evidence (find, grep, pipes) | AU-6, AC-2 |
 | Accounts and sudo | AC-2, AC-6 |
 | File permissions | AC-3, CM-6 |
-| SSH hardening | AC-17, IA-2 |
+| SSH hardening | AC-17, IA-2, SC-13, SC-8 |
 | Logs | AU-2, AU-3, AU-6 |
 | Package inventory | CM-8, SI-2 |
 | File integrity (sha256sum) | SI-7 |
 | TLS certificates | SC-8, SC-13, SC-17 |
-| Encryption | SC-28 |
+| Encryption | SC-28, SC-13 |
 | Mount options | CM-6, CM-7 |
 | Scheduled jobs (cron) | CM-7, SI-4 |
 

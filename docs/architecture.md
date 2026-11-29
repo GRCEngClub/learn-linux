@@ -10,7 +10,7 @@ store. There is no server beyond static hosting (GitHub Pages).
 | `src/main.ts` | Boots the machine, opens the store, sets task deps, `resume()`s durable tasks, starts the UI |
 | `src/machine.ts` | unkernel in the page: the Alpine image plus a persistent data disk (IndexedDB) seeded from `public/data.kwsparse.gz` |
 | `src/target.ts` | Runs a script or a set of checks on the machine with `vm.exec` (one machine, no remote targets) |
-| `src/drills.ts` | Parses drill Markdown; shared by the page (Vite `import.meta.glob`) and the validator (fs) |
+| `src/drills.ts` | Parses drill Markdown; shared by the Vite build and the Node validator |
 | `src/store.ts` | Pi Durable Harness on `IndexedDbStorage`; the `Progress` document |
 | `src/tasks.ts` | Durable tasks `DrillAttempt` and `Review`, and the `Action` signal |
 | `src/engine.ts` | What the learner does: start, check, hint, give up, pause, suspend and resume |
@@ -55,6 +55,7 @@ keys ──▶ xterm.js ──▶ vm.spawn("bash -l") as user
 
 ## Sizes (first visit)
 
-About 11 MB of kernel (`unkernel.wasm`), the 4 MB Alpine image (read lazily with Range requests), the
-18 MB disk template, and 1.3 MB of JavaScript (mostly Pi Durable and pi-ai). Repeat visits load from cache
-and IndexedDB, and the machine is ready in about 0.3 s.
+The current practice disk template is 19.6 MB compressed (previously 27.4 MB). The kernel is 11.3 MB
+before HTTP compression, and the 4 MB Alpine image supports range reads. Vite parses drill YAML at
+build time. The main JavaScript entry is 909 kB minified (previously 1,305 kB); xterm and the fit
+addon load on the first drill or when resuming a drill.
