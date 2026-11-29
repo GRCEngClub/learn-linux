@@ -13,7 +13,9 @@ Each drill is a small task framed by a NIST SP 800-53 control, with related CIS 
 
 Nothing to install: the machine is [unkernel](https://unkernel.dev), a Linux kernel compiled to
 WebAssembly, running Alpine Linux. The terminal and drill checks have been exercised in Chromium,
-Firefox and WebKit. Browser-specific results are tracked in [#4](https://github.com/GRCEngClub/learn-linux/issues/4).
+Firefox and WebKit. Safari requires version 27 or later for WebAssembly JavaScript Promise Integration.
+See [WebKit’s release notes](https://webkit.org/blog/18325/webkit-features-for-safari-27-0/) and
+[browser test results](https://github.com/GRCEngClub/learn-linux/issues/4).
 Your files and progress stay in your browser
 (IndexedDB). The compressed practice disk is 19.6 MB. The terminal JavaScript loads when you start or resume a drill.
 
