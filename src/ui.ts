@@ -51,6 +51,7 @@ const ICONS = {
 } as const;
 const icon = (name: keyof typeof ICONS) => `<svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const tags = (d: Drill) => d.controls.map((c) => `<span class="tag">${esc(c)}</span>`).join("");
+const terminalKeys: Record<string, string> = { escape: "\x1b", tab: "\t", interrupt: "\x03", enter: "\r" };
 
 export class UI {
   private engine: Engine;
@@ -59,6 +60,8 @@ export class UI {
   private view: "home" | "drill" = "home";
   private main = document.getElementById("main")!;
   private termHost = document.getElementById("terminal")!;
+  private instructionsButton = document.getElementById("show-instructions")!;
+  private terminalButton = document.getElementById("show-terminal")!;
   private toast = document.getElementById("toast")!;
   private term?: Terminal;
   private fit?: FitAddon;
@@ -79,13 +82,27 @@ export class UI {
       }
     });
     this.main.addEventListener("click", (e) => this.onClick(e));
+    this.instructionsButton.addEventListener("click", () => {
+      this.term?.blur();
+      this.setPanel("instructions");
+    });
+    this.terminalButton.addEventListener("click", () => this.focusTerminal());
+    const viewport = window.visualViewport;
+    if (viewport) {
+      // On iOS the keyboard shrinks the visual viewport without resizing the layout viewport.
+      const resize = () => {
+        if (viewport.scale === 1) document.body.style.setProperty("--visible-height", `${viewport.height}px`);
+      };
+      viewport.addEventListener("resize", resize);
+      resize();
+    }
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) void this.engine.suspend();
       else void this.engine.resumeAfterRestart();
     });
     setInterval(() => this.tick(), 1000);
-    await this.startTerminal();
     this.draw();
+    await this.startTerminal();
   }
 
   say(msg: string, ms = 5000) {
@@ -118,10 +135,22 @@ export class UI {
     term.open(this.termHost);
     this.term = term;
     this.fit = fit;
+    const keys = document.getElementById("terminal-keys")!;
+    keys.addEventListener("pointerdown", (e) => {
+      if (document.activeElement === term.textarea && (e.target as HTMLElement).closest("button")) {
+        e.preventDefault();
+      }
+    });
+    keys.addEventListener("click", (e) => {
+      const key = (e.target as HTMLElement).closest("button")?.dataset.key;
+      if (!key) return;
+      const arrowPrefix = term.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[";
+      term.input(terminalKeys[key] ?? arrowPrefix + key, true);
+    });
     new ResizeObserver(() => {
       if (this.termHost.offsetParent) fit.fit();
     }).observe(this.termHost);
-    fit.fit();
+    if (this.termHost.offsetParent) fit.fit();
     await this.spawnShell();
   }
 
@@ -146,6 +175,18 @@ export class UI {
 
   // ─── actions ───────────────────────────────────────────────────────────
 
+  private setPanel(panel: "instructions" | "terminal") {
+    document.body.dataset.panel = panel;
+    this.instructionsButton.setAttribute("aria-pressed", String(panel === "instructions"));
+    this.terminalButton.setAttribute("aria-pressed", String(panel === "terminal"));
+  }
+
+  private focusTerminal() {
+    this.setPanel("terminal");
+    this.fit?.fit();
+    this.term?.focus();
+  }
+
   private async onClick(e: Event) {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (!el || el.hasAttribute("disabled")) return;
@@ -156,13 +197,15 @@ export class UI {
         if (drill) {
           // No draw here: the commit that starts the drill redraws (through watchDoc) with the new drill in it.
           this.view = "drill";
+          this.setPanel("instructions");
           await this.engine.start(drill);
-          this.term?.focus();
+          if (!this.terminalButton.offsetParent) this.term?.focus();
         }
         break;
       case "home":
       case "continue":
         this.view = act === "home" ? "home" : "drill";
+        this.setPanel("instructions");
         this.draw();
         break;
       case "check":
@@ -184,7 +227,7 @@ export class UI {
         await this.engine.grade(el.dataset.got === "1");
         break;
       case "focus-term":
-        this.term?.focus();
+        this.focusTerminal();
         break;
     }
   }
@@ -199,7 +242,7 @@ export class UI {
   private draw() {
     document.body.dataset.view = this.view;
     this.main.innerHTML = this.view === "home" ? this.home() : this.drillView();
-    if (this.view === "drill") this.fit?.fit();
+    if (this.termHost.offsetParent) this.fit?.fit();
   }
 
   private lastResult(id: string) {

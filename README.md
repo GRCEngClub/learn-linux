@@ -3,7 +3,7 @@
 Learn Linux by collecting audit evidence: short, hands-on drills on a real Linux machine that runs in your
 browser tab. Built for the GRC Engineering Club.
 
-> **Status: experimental.** 10 drills, one per lesson, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
+> **Status: experimental.** 11 drills, one per lesson, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
 
 ## Who it is for
 
@@ -51,6 +51,7 @@ see "A new tool for drills" in `docs/writing-drills.md` (bake, publish, commit `
 | Package inventory | CM-8, SI-2 |
 | File integrity (sha256sum) | SI-7 |
 | TLS certificates | SC-8, SC-13, SC-17 |
+| Encryption | SC-28 |
 | Mount options | CM-6, CM-7 |
 | Scheduled jobs (cron) | CM-7, SI-4 |
 

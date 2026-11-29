@@ -8,7 +8,7 @@
 <meta name="description" content="Hands-on Linux drills for GRC people: collect audit evidence on a real Linux machine in your browser.">
 <link rel="icon" href="./logo.jpeg">
 </head>
-<body data-view="home">
+<body data-view="home" data-panel="instructions">
   <header class="top">
     <a class="brand" href="./" aria-label="Learn Linux, GRC Engineering Club"><img src="./logo.jpeg" alt="" width="28" height="28"><b>Learn Linux</b><span>GRC Engineering Club</span></a>
     <details class="menu">
@@ -19,9 +19,13 @@
       </div>
     </details>
   </header>
+  <nav class="drill-panels" aria-label="Drill workspace">
+    <button type="button" id="show-instructions" aria-controls="main" aria-pressed="true">Instructions</button>
+    <button type="button" id="show-terminal" aria-controls="term-pane" aria-pressed="false">Terminal</button>
+  </nav>
   <div class="layout">
     <main id="main"></main>
-    <section class="term-pane" aria-label="Terminal">
+    <section class="term-pane" id="term-pane" aria-label="Terminal">
       <div class="term-window">
         <div class="term-bar">
           <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -29,6 +33,16 @@
           <span class="status pass"><span class="dot"></span><span id="term-status">running in this tab</span></span>
         </div>
         <div id="terminal"></div>
+        <div class="terminal-keys" id="terminal-keys" role="group" aria-label="Terminal keys">
+          <button type="button" data-key="escape">Esc</button>
+          <button type="button" data-key="tab">Tab</button>
+          <button type="button" data-key="interrupt">Ctrl+C</button>
+          <button type="button" data-key="D" aria-label="Left arrow">←</button>
+          <button type="button" data-key="C" aria-label="Right arrow">→</button>
+          <button type="button" data-key="A" aria-label="Up arrow">↑</button>
+          <button type="button" data-key="B" aria-label="Down arrow">↓</button>
+          <button type="button" data-key="enter">Enter</button>
+        </div>
       </div>
     </section>
   </div>
