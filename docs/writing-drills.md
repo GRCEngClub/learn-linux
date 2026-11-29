@@ -11,8 +11,8 @@ reference drill is `drills/permissions/pm-world-writable.md`.
 id: pm-world-writable          # unique; prefix matches the lesson
 type: task                     # task | recall
 lesson: permissions            # evidence | accounts | permissions | ssh | logs | packages |
-                               # integrity | tls | mounts | scheduling
-controls: [AC-3, CM-6]         # NIST SP 800-53 controls, like AC-6 or AC-3(3)
+                               # integrity | tls | encryption | mounts | scheduling
+controls: [AC-3, CM-6, CIS 3.3, CSF PR.AA-05]
 level: beginner                # beginner | practitioner
 target_seconds: 300            # the pass time (default 300)
 check_timeout: 10              # seconds per check (default 10)
@@ -45,6 +45,15 @@ The full solution, shown at the end of the drill (and as the answer to the last 
 |---|---|---|
 | `setup`, `cleanup`, every `check` and warning | root, bash `set -eo pipefail` | A check passes when every line exits 0. |
 | The learner's terminal, and each `answer` in the validator | `user` (uid 1000, home `/home/user`), passwordless `sudo` | Answers that need root say `sudo`, exactly as the learner would type them. |
+
+## Mapping controls
+
+Map the evidence or change the learner actually produces. Use bare identifiers for NIST SP 800-53
+(e.g. `AC-6`), `CIS 3.3` for a CIS Controls v8 safeguard, and `CSF PR.AA-05` for a NIST CSF 2.0
+outcome. A world-writable payroll file connects file access permissions to both CIS 3.3 and CSF
+PR.AA-05. A drill can cover part of a safeguard or outcome. Verify identifiers against the
+[CIS v8 Navigator](https://www.cisecurity.org/controls/cis-controls-navigator/v8) and
+[NIST CSF 2.0 Core](https://doi.org/10.6028/NIST.CSWP.29).
 
 ## Writing checks
 

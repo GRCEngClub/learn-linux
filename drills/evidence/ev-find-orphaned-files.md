@@ -2,7 +2,7 @@
 id: ev-find-orphaned-files
 type: task
 lesson: evidence
-controls: [AU-6, AC-2]
+controls: [AU-6, AC-2, CSF ID.AM-07]
 level: beginner
 title: Files a contractor left behind
 target_seconds: 300

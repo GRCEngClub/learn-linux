@@ -2,7 +2,7 @@
 id: tl-certificate-review
 type: task
 lesson: tls
-controls: [SC-8, SC-13, SC-17]
+controls: [SC-8, SC-13, SC-17, CIS 3.10, CSF PR.DS-02]
 level: practitioner
 title: Certificate review
 target_seconds: 480

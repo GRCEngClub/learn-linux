@@ -1,6 +1,6 @@
 // Start the app: boot Linux in the tab, open the progress store, resume any durable tasks, draw the UI.
 import "./style.css";
-import { parseDrills } from "./drills.ts";
+import { orderDrills, type Drill } from "./drills.ts";
 import { Engine } from "./engine.ts";
 import { bootMachine, resetMachine } from "./machine.ts";
 import { deleteStore, openStore } from "./store.ts";
@@ -8,8 +8,8 @@ import { Target } from "./target.ts";
 import { LearnLinuxTasks, setDayMs, setTaskDeps } from "./tasks.ts";
 import { UI } from "./ui.ts";
 
-const sources = import.meta.glob("../drills/**/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
-const drills = parseDrills(Object.fromEntries(Object.entries(sources).map(([p, s]) => [p.replace("../drills/", ""), s])));
+const modules = import.meta.glob<Drill>("../drills/**/*.md", { query: "?drill", import: "default", eager: true });
+const drills = orderDrills(Object.values(modules));
 
 const boot = document.getElementById("boot")!;
 const bootMsg = document.getElementById("boot-msg")!;

@@ -17,9 +17,8 @@ const IMG = ".cache/data.img";
 const PACKAGES = [
   "bash", "coreutils", "findutils", "grep", "util-linux", "iproute2", "nano", "less",
   "openssl", "openssh", "e2fsprogs", "acl", "shadow", "sudo", "logrotate",
-  "mandoc", "apk-tools-doc", "bash-doc", "coreutils-doc", "findutils-doc", "grep-doc",
-  "util-linux-doc", "iproute2-doc", "nano-doc", "less-doc", "openssl-doc", "openssh-doc",
-  "e2fsprogs-doc", "acl-doc", "shadow-doc", "sudo-doc", "logrotate-doc",
+  // Keep the offline man pages referenced by drill hints.
+  "mandoc", "findutils-doc", "util-linux-doc", "openssh-doc",
 ];
 
 await mkdir(".cache", { recursive: true });

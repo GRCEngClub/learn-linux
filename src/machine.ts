@@ -17,7 +17,7 @@ export async function bootMachine(status: BootStatus): Promise<KernelHandle> {
   const support = await checkSupport();
   if (!support.ok) {
     throw new Error(`This browser cannot run the practice machine: ${support.problems.join("; ")}. ` +
-      "Use a current Chrome, Edge, Firefox or Safari.");
+      "Use a current Chrome, Edge or Firefox, or Safari 27 or later.");
   }
   status("Loading the practice disk…");
   // The template is only read on first use; afterwards the disk comes from IndexedDB.

@@ -2,7 +2,7 @@
 id: pm-world-writable
 type: task
 lesson: permissions
-controls: [AC-3, CM-6]
+controls: [AC-3, CM-6, CIS 3.3, CSF PR.AA-05]
 level: beginner
 title: World-writable payroll files
 target_seconds: 300

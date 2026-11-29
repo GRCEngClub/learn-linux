@@ -1,22 +1,36 @@
-import { defineConfig } from "vite";
+import { readFile } from "node:fs/promises";
+import { relative, resolve } from "node:path";
+import { parseDrill } from "./src/drills.ts";
+import { defineConfig, type ViteDevServer, type PreviewServer } from "vite";
 
-const noGzipHeader = () => ({
-  name: "no-gzip-header-for-erofs",
-  configureServer(server: { middlewares: { use: (fn: (req: any, res: any, next: () => void) => void) => void } }) {
-    server.middlewares.use((req, res, next) => {
-      if (req.url?.endsWith("/alpine.erofs.gz")) {
-        const orig = res.setHeader.bind(res);
-        res.setHeader = (k: string, v: any) => (k.toLowerCase() === "content-encoding" ? res : orig(k, v));
-      }
-      next();
-    });
-  },
-});
+// The Alpine image uses a .gz suffix to avoid dynamic compression on Pages, but contains plain EROFS.
+function serveAlpineImage(server: ViteDevServer | PreviewServer) {
+  server.middlewares.use((req, res, next) => {
+    if (req.url?.endsWith("/alpine.erofs.gz")) {
+      req.headers["accept-encoding"] = "identity";
+      const original = res.setHeader.bind(res);
+      res.setHeader = (key, value) => key.toLowerCase() === "content-encoding" ? res : original(key, value);
+    }
+    next();
+  });
+}
 
 export default defineConfig({
   // Relative URLs, so the build works under any GitHub Pages path.
   base: "./",
-  plugins: [noGzipHeader()],
+  plugins: [{
+    name: "no-gzip-header-for-erofs",
+    configureServer: serveAlpineImage,
+    configurePreviewServer: serveAlpineImage,
+  }, {
+    name: "drill-frontmatter",
+    async load(id) {
+      if (!id.endsWith(".md?drill")) return;
+      const path = id.slice(0, -"?drill".length);
+      const drill = parseDrill(await readFile(path, "utf8"), relative(resolve("drills"), path));
+      return `export default ${JSON.stringify(drill)}`;
+    },
+  }],
   build: { target: "es2023", outDir: "dist", emptyOutDir: true },
   // unkernel finds unkernel.wasm next to its own module; keep it out of pre-bundling.
   optimizeDeps: { exclude: ["unkernel"] },

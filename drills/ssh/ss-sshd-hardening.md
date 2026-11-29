@@ -2,7 +2,7 @@
 id: ss-sshd-hardening
 type: task
 lesson: ssh
-controls: [AC-17, IA-2]
+controls: [AC-17, IA-2, CIS 4.6, CSF PR.PS-01]
 level: practitioner
 title: SSH server hardening
 target_seconds: 480

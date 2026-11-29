@@ -2,7 +2,7 @@
 id: mt-noexec-scratch
 type: task
 lesson: mounts
-controls: [CM-6, CM-7]
+controls: [CM-6, CM-7, CIS 4.1, CSF PR.PS-01]
 level: practitioner
 title: Lock down a scratch disk
 target_seconds: 420

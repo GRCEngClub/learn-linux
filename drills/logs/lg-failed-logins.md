@@ -2,7 +2,7 @@
 id: lg-failed-logins
 type: task
 lesson: logs
-controls: [AU-2, AU-3, AU-6]
+controls: [AU-2, AU-3, AU-6, CIS 8.11, CSF DE.AE-02]
 level: beginner
 title: Failed SSH logins
 target_seconds: 360

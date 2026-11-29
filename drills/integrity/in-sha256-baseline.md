@@ -2,7 +2,7 @@
 id: in-sha256-baseline
 type: task
 lesson: integrity
-controls: [SI-7]
+controls: [SI-7, CSF PR.DS-01]
 level: beginner
 title: File integrity with sha256sum
 target_seconds: 420

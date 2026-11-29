@@ -319,10 +319,10 @@ main { overscroll-behavior: contain; }
   #terminal { margin: 6px 0 0 8px; padding: 0; }
   #terminal .xterm-helper-textarea { font-size: 16px; }
   .terminal-keys {
-    display: flex; flex: none; gap: 4px; padding: 4px 8px;
+    display: flex; flex: none; gap: 4px; padding: 4px 8px; overflow-x: auto;
     border-top: 1px solid var(--grc-gray-light);
   }
-  .terminal-keys button { flex: 1; padding: 0 4px; font: 400 12px/1 var(--font-mono); }
+  .terminal-keys button { flex: 1 0 44px; padding: 0 4px; font: 400 12px/1 var(--font-mono); }
 }
 @media (max-width: 950px) and (max-height: 440px) and (pointer: coarse) {
   body[data-view="drill"][data-panel="terminal"] .top,

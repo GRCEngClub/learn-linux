@@ -2,7 +2,7 @@
 id: sc-cron-review
 type: task
 lesson: scheduling
-controls: [CM-7, SI-4]
+controls: [CM-7, SI-4, CIS 4.1, CSF PR.PS-01]
 level: beginner
 title: Review scheduled jobs
 target_seconds: 360
