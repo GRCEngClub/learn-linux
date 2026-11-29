@@ -98,8 +98,10 @@ export class UI {
       resize();
     }
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) void this.engine.suspend();
-      else void this.engine.resumeAfterRestart();
+      if (document.hidden) {
+        void this.engine.suspend();
+        void this.flushDisk();
+      } else void this.engine.resumeAfterRestart();
     });
     setInterval(() => this.tick(), 1000);
     this.draw();
@@ -114,6 +116,13 @@ export class UI {
   }
 
   // ─── terminal ──────────────────────────────────────────────────────────
+
+  private async flushDisk() {
+    // A committed progress document can survive reload before Linux has written its dirty pages.
+    if (!await this.vm.sync().catch(() => false)) {
+      this.say("Disk save is still unconfirmed. Keep this tab open and check again before reloading.");
+    }
+  }
 
   private ensureTerminal() {
     return this.terminalReady ??= this.startTerminal().catch((error) => {
@@ -231,6 +240,7 @@ export class UI {
         this.draw();
         break;
       case "check":
+        await this.flushDisk();
         await this.engine.check();
         break;
       case "hint":
