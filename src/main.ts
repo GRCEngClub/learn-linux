@@ -41,8 +41,8 @@ try {
   store.resume();
   await engine.resumeAfterRestart();
   const ui = new UI(engine, vm);
-  boot.hidden = true;
   await ui.run();
+  boot.hidden = true;
   console.log(`[learn-linux] ready in ${Math.round(performance.now() - t0)} ms, ${drills.length} drills`);
   (window as any).__ready = true;
 } catch (e) {

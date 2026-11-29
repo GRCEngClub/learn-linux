@@ -33,6 +33,7 @@ export const LESSONS = {
   packages: { title: "Package inventory", blurb: "what is installed, which version" },
   integrity: { title: "File integrity", blurb: "sha256sum baselines" },
   tls: { title: "TLS certificates", blurb: "openssl, expiry, key sizes" },
+  encryption: { title: "Encryption", blurb: "protecting data at rest" },
   mounts: { title: "Mount options", blurb: "noexec, nodev, nosuid" },
   scheduling: { title: "Scheduled jobs", blurb: "cron" },
 } as const;

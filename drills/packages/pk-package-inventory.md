@@ -12,7 +12,31 @@ cleanup: |
   rm -f /home/user/evidence/packages.txt /home/user/evidence/openssl-version.txt
 steps:
   - text: Save every installed package with its version (one per line, like `bash-5.3.3-r1`) to `~/evidence/packages.txt`
-    check: diff <(apk info -v 2>/dev/null | sort) <(sed '/^$/d' /home/user/evidence/packages.txt | sort)
+    check: |
+      grep -E '^[PV]:' /lib/apk/db/installed | awk '
+        FILENAME == ARGV[1] {
+          if (/^P:/) name = substr($0, 3)
+          if (/^V:/ && name != "") {
+            expected[name "-" substr($0, 3)] = 1
+            packages++
+            name = ""
+          }
+          next
+        }
+        /^$/ { next }
+        !($0 in expected) {
+          print "Unexpected or duplicate entry: " $0
+          failed = 1
+        }
+        { delete expected[$0] }
+        END {
+          for (entry in expected) {
+            print "Missing entry: " entry
+            failed = 1
+          }
+          exit (failed || !packages)
+        }
+      ' - /home/user/evidence/packages.txt
     hints:
       - "Alpine's package manager is `apk`. Its `info` command lists installed packages; one flag adds the versions."
       - "`apk info --help` lists the options; `-v` means verbose."
@@ -20,9 +44,15 @@ steps:
     answer: apk info -v > ~/evidence/packages.txt
   - text: Save the installed version of the `openssl` package (for example `3.5.9-r1`) to `~/evidence/openssl-version.txt`
     check: |
-      v=$(apk info -v 2>/dev/null | sed -n 's/^openssl-\([0-9].*\)$/\1/p')
-      test -n "$v"
-      grep -qF -- "$v" /home/user/evidence/openssl-version.txt
+      grep -E '^[PV]:' /lib/apk/db/installed | awk '
+        FILENAME == ARGV[1] {
+          if (/^P:/) name = substr($0, 3)
+          if (/^V:/ && name == "openssl") version = substr($0, 3)
+          next
+        }
+        $0 == version { found = 1 }
+        END { exit !(version != "" && found) }
+      ' - /home/user/evidence/openssl-version.txt
     hints:
       - The inventory you just saved has a line for `openssl`; patch checks compare that version with the vendor advisory.
       - "`grep '^openssl-[0-9]'` finds the package itself, not `openssl-doc` or `libssl`. Or ask apk: `apk list -I openssl`."

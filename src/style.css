@@ -275,19 +275,61 @@ main { overscroll-behavior: contain; }
   @starting-style { opacity: 0; transform: translate(-50%, 8px); }
 }
 
-/* phones: the drill panel above the terminal */
-@media (max-width: 760px) {
-  main { padding: 20px 16px 32px; }
+.drill-panels, .terminal-keys { display: none; }
+
+/* Give each pane the available space on phones, including with the keyboard open. */
+@media (max-width: 760px), (max-width: 950px) and (max-height: 550px) and (pointer: coarse) {
+  body { height: var(--visible-height, 100dvh); overflow: hidden; }
+  main {
+    min-width: 0;
+    padding: 20px max(16px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
   body[data-view="home"] main { padding-top: 48px; }
-  .top { padding: 0 16px; }
+  .top { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
   .intro h1 { font-size: 32px; }
-  .layout { flex-direction: column; }
-  body[data-view="drill"] main { flex: 0 0 auto; max-height: 55vh; border-bottom: 1px solid var(--grc-gray-light); }
-  body[data-view="drill"] .term-pane { min-height: 45vh; padding: 12px 12px env(safe-area-inset-bottom, 0px); }
   .brand span { display: none; }
-  .term-bar { white-space: nowrap; }
+  .menu summary, button, button.small, button.link { min-height: 44px; }
+  .menu-body { top: calc(100% + 4px); }
+  .lessons { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .lesson { padding: 16px; }
+  .callout button, .actions button {
+    max-width: 100%; height: auto; padding-block: 8px; white-space: normal; overflow-wrap: anywhere;
+  }
+  .step { grid-template-columns: 16px minmax(0, 1fr); }
+  .output pre { overflow-wrap: anywhere; }
+
+  body[data-view="drill"] .drill-panels {
+    display: flex; flex: none; gap: 8px;
+    padding: 4px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--grc-gray-light);
+  }
+  .drill-panels button { flex: 1; background: transparent; color: var(--fg-2); border-color: transparent; }
+  .drill-panels button[aria-pressed="true"] { background: var(--grc-gray-light); color: var(--fg-1); }
+  body[data-view="drill"] main { flex: 1; }
+  body[data-view="drill"] .term-pane { display: none; }
+  body[data-view="drill"][data-panel="terminal"] main { display: none; }
+  body[data-view="drill"][data-panel="terminal"] .term-pane {
+    display: flex;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .term-window { border-radius: 0; border: 0; }
+  .term-bar { height: 32px; white-space: nowrap; }
   .term-bar .title { overflow: hidden; text-overflow: ellipsis; }
   #term-status { display: none; }
+  #terminal { margin: 6px 0 0 8px; padding: 0; }
+  #terminal .xterm-helper-textarea { font-size: 16px; }
+  .terminal-keys {
+    display: flex; flex: none; gap: 4px; padding: 4px 8px;
+    border-top: 1px solid var(--grc-gray-light);
+  }
+  .terminal-keys button { flex: 1; padding: 0 4px; font: 400 12px/1 var(--font-mono); }
+}
+@media (max-width: 950px) and (max-height: 440px) and (pointer: coarse) {
+  body[data-view="drill"][data-panel="terminal"] .top,
+  body[data-view="drill"][data-panel="terminal"] .term-pane .term-bar { display: none; }
+  body[data-view="drill"][data-panel="terminal"] .drill-panels {
+    padding-top: max(4px, env(safe-area-inset-top));
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   button:active:not([disabled]) { transform: none; }
