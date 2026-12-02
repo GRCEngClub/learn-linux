@@ -58,8 +58,13 @@ export class UI {
   private vm: KernelHandle;
   private p!: Progress;
   private view: "home" | "drill" = "home";
+  private catalogScrollTop = 0;
+  private startingDrill = false;
+  private catalogQuery = "";
+  private catalogLevel = "";
   private main = document.getElementById("main")!;
   private termHost = document.getElementById("terminal")!;
+  private terminalSize = document.querySelector<HTMLSelectElement>("#terminal-text-size")!;
   private instructionsButton = document.getElementById("show-instructions")!;
   private terminalButton = document.getElementById("show-terminal")!;
   private toast = document.getElementById("toast")!;
@@ -70,6 +75,28 @@ export class UI {
   constructor(engine: Engine, vm: KernelHandle) {
     this.engine = engine;
     this.vm = vm;
+    const sizeKey = "learn-linux.terminal-font-size";
+    const saved = localStorage.getItem(sizeKey);
+    if (saved && Array.from(this.terminalSize.options).some(option => option.value === saved)) {
+      this.terminalSize.value = saved;
+    }
+    this.terminalSize.addEventListener("change", () => {
+      localStorage.setItem(sizeKey, this.terminalSize.value);
+      if (this.term) {
+        this.term.options.fontSize = Number(this.terminalSize.value);
+        if (this.termHost.offsetParent) this.fit?.fit();
+      }
+    });
+    const settings = document.querySelector<HTMLDetailsElement>(".menu")!;
+    document.addEventListener("pointerdown", (event) => {
+      if (settings.open && event.target instanceof Node && !settings.contains(event.target)) settings.open = false;
+    });
+    settings.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && settings.open) {
+        settings.open = false;
+        settings.querySelector("summary")?.focus();
+      }
+    });
   }
 
   async run() {
@@ -83,20 +110,38 @@ export class UI {
       }
     });
     this.main.addEventListener("click", (e) => this.onClick(e));
+    this.main.addEventListener("input", (e) => {
+      if (!(e.target instanceof HTMLInputElement) || e.target.id !== "catalog-query") return;
+      this.catalogQuery = e.target.value;
+      this.drawCatalogResults();
+    });
+    this.main.addEventListener("change", (e) => {
+      if (!(e.target instanceof HTMLSelectElement) || e.target.id !== "catalog-level") return;
+      this.catalogLevel = e.target.value;
+      this.drawCatalogResults();
+    });
+    const brand = document.querySelector<HTMLAnchorElement>(".brand")!;
+    brand.href = location.href;
+    brand.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      this.showView("home");
+    });
     this.instructionsButton.addEventListener("click", () => {
       this.term?.blur();
       this.setPanel("instructions");
     });
     this.terminalButton.addEventListener("click", () => this.focusTerminal());
     const viewport = window.visualViewport;
-    if (viewport) {
-      // On iOS the keyboard shrinks the visual viewport without resizing the layout viewport.
-      const resize = () => {
-        if (viewport.scale === 1) document.body.style.setProperty("--visible-height", `${viewport.height}px`);
-      };
-      viewport.addEventListener("resize", resize);
-      resize();
-    }
+    // iOS can show the keyboard without changing layout-height media queries.
+    const resize = () => {
+      if (viewport && viewport.scale !== 1) return;
+      const height = viewport?.height ?? window.innerHeight;
+      document.body.style.setProperty("--visible-height", `${height}px`);
+      document.body.classList.toggle("short-viewport", height <= 440);
+    };
+    (viewport ?? window).addEventListener("resize", resize);
+    resize();
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         void this.engine.suspend();
@@ -117,11 +162,23 @@ export class UI {
 
   // ─── terminal ──────────────────────────────────────────────────────────
 
-  private async flushDisk() {
+  async saveForSwitch(): Promise<boolean> {
+    if (this.p.phase === "setting-up" || this.p.checking) {
+      this.say("Switch distributions once the drill has finished setting up or checking.");
+      return false;
+    }
+    if (!await this.flushDisk()) return false;
+    await this.engine.suspend();
+    return true;
+  }
+
+  private async flushDisk(): Promise<boolean> {
     // A committed progress document can survive reload before Linux has written its dirty pages.
     if (!await this.vm.sync().catch(() => false)) {
       this.say("Disk save is still unconfirmed. Keep this tab open and check again before reloading.");
+      return false;
     }
+    return true;
   }
 
   private ensureTerminal() {
@@ -135,7 +192,7 @@ export class UI {
     const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
     const term = new Terminal({
       fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
-      fontSize: 13,
+      fontSize: Number(this.terminalSize.value),
       lineHeight: 1.35,
       cursorBlink: false,
       // The graphite ramp from the design system; orange only on the cursor.
@@ -212,6 +269,59 @@ export class UI {
     this.term?.focus();
   }
 
+  private showView(view: "home" | "drill") {
+    const wasHome = this.view === "home";
+    if (wasHome) this.catalogScrollTop = view === "home" ? 0 : this.main.scrollTop;
+    this.view = view;
+    this.setPanel("instructions");
+    this.draw();
+    this.main.scrollTop = view === "home" ? this.catalogScrollTop : 0;
+    if (view === "home" && !wasHome && this.p.drillId) {
+      const row = this.main.querySelector<HTMLButtonElement>(`.drill-row [data-id="${CSS.escape(this.p.drillId)}"]`);
+      if (row) {
+        row.focus({ preventScroll: true });
+        return;
+      }
+    }
+    const heading = this.main.querySelector("h1");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
+
+  private async startDrill(drill: Drill, restart: boolean) {
+    if (this.startingDrill) return;
+    const active = this.p.phase === "running" || this.p.phase === "setting-up";
+    if (active && drill.id === this.p.drillId && !restart) {
+      this.showView("drill");
+      return;
+    }
+    if (this.p.phase === "setting-up" || this.p.checking) {
+      this.say("Wait for the current drill to finish setting up or checking.");
+      return;
+    }
+    if (active) {
+      const current = this.engine.drill(this.p.drillId);
+      const question = restart ? `Restart “${drill.title}”?` : `Leave “${current?.title}” and start “${drill.title}”?`;
+      if (!window.confirm(`${question} The current attempt will be discarded.`)) return;
+    }
+    this.startingDrill = true;
+    try {
+      await this.ensureTerminal();
+      if (this.view === "home") this.catalogScrollTop = this.main.scrollTop;
+      this.view = "drill";
+      this.setPanel("instructions");
+      await this.engine.start(drill);
+      this.main.scrollTop = 0;
+      if (!this.terminalButton.offsetParent) this.term?.focus();
+    } catch (error) {
+      this.say(`Could not start the drill. ${error instanceof Error ? error.message : error}`);
+    } finally {
+      this.startingDrill = false;
+    }
+  }
+
   private async onClick(e: Event) {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (!el || el.hasAttribute("disabled")) return;
@@ -219,25 +329,12 @@ export class UI {
     const drill = id ? this.engine.drill(id) : undefined;
     switch (act) {
       case "start":
-        if (drill) {
-          try {
-            await this.ensureTerminal();
-          } catch (error) {
-            this.say(`Could not start the terminal: ${error}`);
-            break;
-          }
-          // No draw here: the commit that starts the drill redraws (through watchDoc) with the new drill in it.
-          this.view = "drill";
-          this.setPanel("instructions");
-          await this.engine.start(drill);
-          if (!this.terminalButton.offsetParent) this.term?.focus();
-        }
+      case "restart":
+        if (drill) await this.startDrill(drill, act === "restart");
         break;
       case "home":
       case "continue":
-        this.view = act === "home" ? "home" : "drill";
-        this.setPanel("instructions");
-        this.draw();
+        this.showView(act === "home" ? "home" : "drill");
         break;
       case "check":
         await this.flushDisk();
@@ -250,7 +347,7 @@ export class UI {
         await this.engine.togglePause();
         break;
       case "giveup":
-        await this.engine.giveUp();
+        if (window.confirm("End this attempt and record it as a missed drill?")) await this.engine.giveUp();
         break;
       case "reveal":
         await this.engine.reveal();
@@ -258,6 +355,16 @@ export class UI {
       case "grade":
         await this.engine.grade(el.dataset.got === "1");
         break;
+      case "clear-filters": {
+        this.catalogQuery = "";
+        this.catalogLevel = "";
+        const query = this.main.querySelector<HTMLInputElement>("#catalog-query")!;
+        query.value = "";
+        this.main.querySelector<HTMLSelectElement>("#catalog-level")!.value = "";
+        query.focus();
+        this.drawCatalogResults();
+        break;
+      }
       case "focus-term":
         this.focusTerminal();
         break;
@@ -273,8 +380,32 @@ export class UI {
 
   private draw() {
     document.body.dataset.view = this.view;
-    this.main.innerHTML = this.view === "home" ? this.home() : this.drillView();
+    if (this.view === "home") this.drawCatalog();
+    else this.drawDrill();
     if (this.termHost.offsetParent) this.fit?.fit();
+  }
+
+  private drawDrill() {
+    const active = document.activeElement;
+    const button = active instanceof HTMLButtonElement && this.main.contains(active) ? active : null;
+    const priorAction = button?.dataset.act ??
+      (active instanceof HTMLElement && this.main.contains(active) ? active.dataset.drillFocus : undefined);
+    this.main.innerHTML = this.drillView();
+    if (!priorAction) return;
+
+    // Progress commits replace the panel. Keep the keyboard at the action the learner just used.
+    const action = CSS.escape(priorAction);
+    const next = this.main.querySelector<HTMLButtonElement>(`button[data-act="${action}"]:not(:disabled)`);
+    if (next && !next.closest("details:not([open])")) {
+      next.focus({ preventScroll: true });
+    } else {
+      const target = this.main.querySelector<HTMLElement>(".result h2, .step.current") ?? this.main.querySelector("h1");
+      if (target) {
+        target.tabIndex = -1;
+        target.dataset.drillFocus = priorAction;
+        target.focus({ preventScroll: true });
+      }
+    }
   }
 
   private lastResult(id: string) {
@@ -282,49 +413,94 @@ export class UI {
     return rs.length ? rs[rs.length - 1] : undefined;
   }
 
-  private home() {
+  private drawCatalog() {
+    // Keep native controls mounted while progress updates, including while typing on mobile.
+    if (!this.main.querySelector("#catalog-query")) {
+      this.main.innerHTML = `
+        <div id="catalog-summary"></div>
+        <div class="catalog-filters" role="search" aria-label="Drill catalog">
+          <label>Search drills<input type="search" id="catalog-query" placeholder="Title, lesson or control ID"
+            autocomplete="off" aria-controls="catalog-results"></label>
+          <label>Difficulty<select id="catalog-level" aria-controls="catalog-results">
+            <option value="">All levels</option>
+            <option value="beginner">Beginner</option>
+            <option value="practitioner">Practitioner</option>
+          </select></label>
+        </div>
+        <div class="catalog-feedback"><span id="catalog-count" role="status"></span>
+          <button class="link" data-act="clear-filters" hidden>Clear filters</button></div>
+        <section class="lessons" id="catalog-results" aria-label="Lessons"></section>`;
+      this.main.querySelector<HTMLInputElement>("#catalog-query")!.value = this.catalogQuery;
+      this.main.querySelector<HTMLSelectElement>("#catalog-level")!.value = this.catalogLevel;
+    }
+    this.main.querySelector("#catalog-summary")!.innerHTML = this.catalogSummary();
+    this.drawCatalogResults();
+  }
+
+  private catalogSummary() {
     const due = this.engine.dueReviews(this.p);
     const running = this.p.phase === "running" ? this.engine.drill(this.p.drillId) : undefined;
     const done = new Set(this.p.results.filter((r) => r.pass).map((r) => r.drillId));
     const total = this.engine.drills.length;
-    const lessons = (Object.keys(LESSONS) as (keyof typeof LESSONS)[])
-      .map((key) => ({ key, ...LESSONS[key], drills: this.engine.drills.filter((d) => d.lesson === key) }))
-      .filter((l) => l.drills.length);
     return `
       <section class="intro">
-        <div class="meta">Linux drills for audit evidence</div>
-        <h1>Collect the evidence a control asks for, on a real Linux machine</h1>
-        <p>Each drill is a small task on a Linux machine running in this tab: find the evidence, save it, and fix
-        what you find. Type the commands in the terminal, then <strong>Check</strong> shows which steps are done.
-        Nothing to install, and your work stays in this browser.</p>
+        <div>
+          <h1>Linux practice drills</h1>
+          <p>Collect audit evidence in a Linux terminal. Choose a drill, work through its steps, then select <strong>Check</strong> to test your work.</p>
+        </div>
         <div class="progress">
           <div class="progress-figure"><b>${done.size}</b><span>of ${total} drills passed</span></div>
-          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.size}"><i style="width:${total ? (done.size / total) * 100 : 0}%"></i></div>
+          <div class="bar" role="progressbar" aria-label="Drills passed" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.size}"><i style="width:${total ? (done.size / total) * 100 : 0}%"></i></div>
         </div>
       </section>
       ${running ? `<section class="callout"><div><div class="meta">In progress</div><div class="callout-text">${esc(running.title)}</div></div>
         <button class="primary" data-act="continue">Continue ${icon("arrowRight")}</button></section>` : ""}
       ${due.length ? `<section class="callout due"><div><div class="meta">Due for review</div><div class="callout-text">${due.map((d) => esc(d.title)).join(", ")}</div></div>
-        <button class="${running ? "" : "primary"}" data-act="start" data-id="${due[0].id}">Review ${esc(due[0].title)}</button></section>` : ""}
-      <section class="lessons">
-        ${lessons.map((l) => `
-          <article class="lesson">
-            <header><h2>${esc(l.title)}</h2><span class="meta tabular">${l.drills.filter((d) => done.has(d.id)).length}/${l.drills.length}</span></header>
-            <p class="blurb">${esc(l.blurb)}</p>
-            <ul>${l.drills.map((d) => this.drillRow(d)).join("")}</ul>
-          </article>`).join("")}
-      </section>`;
+        <button class="${running ? "" : "primary"}" data-act="start" data-id="${due[0].id}">Review ${esc(due[0].title)}</button></section>` : ""}`;
+  }
+
+  private drawCatalogResults() {
+    const terms = this.catalogQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const drills = this.engine.drills.filter((drill) => {
+      const lesson = LESSONS[drill.lesson];
+      const text = [drill.title, lesson.title, lesson.blurb, ...drill.controls].join(" ").toLowerCase();
+      return (!this.catalogLevel || this.catalogLevel === drill.level) && terms.every(term => text.includes(term));
+    });
+    const count = this.main.querySelector("#catalog-count")!;
+    const filtered = !!(terms.length || this.catalogLevel);
+    const total = this.engine.drills.length;
+    const matches = filtered ? `${drills.length} of ${total}` : String(total);
+    count.textContent = drills.length ? `${matches} ${total === 1 ? "drill" : "drills"}` : "No matching drills";
+    this.main.querySelector<HTMLButtonElement>('[data-act="clear-filters"]')!.hidden = !this.catalogQuery && !this.catalogLevel;
+
+    const done = new Set(this.p.results.filter(r => r.pass).map(r => r.drillId));
+    const lessons = (Object.keys(LESSONS) as (keyof typeof LESSONS)[]).map(key => {
+      const matching = drills.filter(d => d.lesson === key);
+      if (!matching.length) return "";
+      const lesson = LESSONS[key];
+      const all = this.engine.drills.filter(d => d.lesson === key);
+      const passed = all.filter(d => done.has(d.id)).length;
+      return `
+        <article class="lesson">
+          <header><h2>${esc(lesson.title)}</h2><span class="meta tabular" aria-label="${passed} of ${all.length} drills passed">${passed}/${all.length}</span></header>
+          <p class="blurb">${esc(lesson.blurb)}</p>
+          <ul>${matching.map(d => this.drillRow(d)).join("")}</ul>
+        </article>`;
+    });
+    this.main.querySelector("#catalog-results")!.innerHTML = lessons.join("");
   }
 
   private drillRow(d: Drill) {
+    const active = this.p.drillId === d.id && (this.p.phase === "running" || this.p.phase === "setting-up");
     const r = this.lastResult(d.id);
+    const action = active ? "Continue" : r ? "Again" : "Start";
     const status = !r ? "" : r.pass ? `<span class="status pass"><span class="dot"></span>passed in ${clock(r.seconds * 1000)}</span>` : `<span class="status miss"><span class="dot"></span>not yet</span>`;
     return `<li class="drill-row">
       <div>
         <div class="drill-title">${esc(d.title)}</div>
         <div class="meta">${tags(d)}<span>${levelLabel[d.level]}</span>${status}</div>
       </div>
-      <button class="small" data-act="start" data-id="${d.id}">${r ? "Again" : "Start"}</button>
+      <button class="small" data-act="start" data-id="${d.id}" aria-label="${action} ${esc(d.title)}">${action}</button>
     </li>`;
   }
 
@@ -342,53 +518,57 @@ export class UI {
     if (p.phase === "done") return head + this.doneView(d);
     if (p.phase !== "running") return `${head}<button class="primary" data-act="start" data-id="${d.id}">Start</button>`;
 
-    const cur = firstOpen(p.passed);
-    const steps = d.steps
-      .map((s, i) => {
-        const state = p.passed[i] ? "passed" : i === cur ? "current" : "todo";
-        const mark = state === "passed" ? icon("check") : "";
-        const label = state === "passed" ? "Done" : state === "current" ? "Current step" : "Not started";
-        const hints = p.hints.filter((h) => h.step === i).sort((a, b) => a.level - b.level);
-        const failed = p.lastCheck?.results[i];
-        const showFail = state === "current" && failed && !failed.pass && failed.output;
-        return `<li class="step ${state}">
-          <span class="state" role="img" aria-label="${label}">${mark}</span>
-          <div>
-            <div class="step-text">${inline(s.text)}</div>
-            ${hints.map((h) => `<div class="hint ${h.level === 4 ? "answer" : ""}"><span class="hint-level">${h.level === 4 ? "Answer" : `Hint ${h.level}`}</span>${h.level >= 3 ? `<pre class="code">${esc(h.text)}</pre>` : inline(h.text)}</div>`).join("")}
-            ${showFail ? `<details class="output"><summary>Check output</summary><pre>${esc(failed.output)}</pre></details>` : ""}
-          </div>
-        </li>`;
-      })
-      .join("");
-    const shown = new Set(p.hints.filter((h) => h.step === cur).map((h) => h.level));
-    const step = d.steps[cur];
-    const hintBtn = (lvl: number, label: string) =>
-      step && (lvl === 4 || step.hints[lvl - 1]) ? `<button class="small" data-act="hint" data-level="${lvl}" ${shown.has(lvl) || (lvl > 1 && lvl < 4 && !shown.has(lvl - 1)) ? "disabled" : ""}>${label}</button>` : "";
-    const warnings = (p.lastCheck?.warnings ?? []).map((w) => `<div class="warning">${icon("alert")}<div>${inline(w)}</div></div>`).join("");
-    const checked = p.lastCheck ? `<span class="checked">${p.passed.filter(Boolean).length}/${d.steps.length} steps · checked ${new Date(p.lastCheck.at).toLocaleTimeString()}</span>` : "";
-
     if (d.type === "recall") {
       return `${head}<div class="task">${md(d.task)}</div>
         ${p.answerShown ? `<div class="task answer">${md(d.answer)}</div>
           <div class="actions"><button class="primary" data-act="grade" data-got="1">I knew it</button><button data-act="grade" data-got="0">I missed it</button></div>`
         : `<div class="actions"><button class="primary" data-act="reveal">Show the answer</button></div>`}`;
     }
+    const cur = firstOpen(p.passed);
+    const complete = cur === d.steps.length;
+    const steps = d.steps.map((s, i) => {
+      const state = p.passed[i] ? "passed" : i === cur ? "current" : "todo";
+      const current = state === "current";
+      const label = state === "passed" ? "Done" : current ? "Current step" : "Upcoming step";
+      const hints = p.hints.filter((h) => h.step === i).sort((a, b) => a.level - b.level);
+      const shown = new Set(hints.map((h) => h.level));
+      const nextHint = [1, 2, 3].find(level => s.hints[level - 1] && !shown.has(level));
+      const canShowAnswer = !shown.has(4) && Boolean(s.answer || d.answer);
+      const check = p.lastCheck?.results[i];
+      const needsWork = current && check && !check.pass;
+      return `<li class="step ${state}" ${current ? 'aria-current="step"' : ""}>
+        <span class="state" role="img" aria-label="${label}">${state === "passed" ? icon("check") : ""}</span>
+        <div>
+          ${current ? `<div class="step-position">Step ${i + 1} of ${d.steps.length}</div>` : ""}
+          <div class="step-text">${inline(s.text)}</div>
+          ${needsWork ? `<div class="step-feedback">${check.output
+            ? `<details class="output"><summary>Check failed · View output</summary><pre>${esc(check.output)}</pre></details>`
+            : "Check failed. Review this step’s requirements, update your work in the terminal, and check again."}</div>` : ""}
+          ${hints.map((h) => `<div class="hint ${h.level === 4 ? "answer" : ""}"><span class="hint-level">${h.level === 4 ? "Answer" : `Hint ${h.level}`}</span>${h.level >= 3 ? `<pre class="code">${esc(h.text)}</pre>` : inline(h.text)}</div>`).join("")}
+          ${current && (nextHint || canShowAnswer) ? `<div class="step-help">
+            ${nextHint ? `<button class="small" data-act="hint" data-level="${nextHint}">Show hint ${nextHint}</button>` : ""}
+            ${canShowAnswer ? `<details class="step-solution"><summary>Answer</summary>
+              <p>Revealing an answer counts this attempt as a miss.</p>
+              <button class="small" data-act="hint" data-level="4">Show answer</button></details>` : ""}
+          </div>` : ""}
+        </div>
+      </li>`;
+    }).join("");
+    const warnings = (p.lastCheck?.warnings ?? []).map((w) => `<div class="warning">${icon("alert")}<div>${inline(w)}</div></div>`).join("");
+    const checked = p.lastCheck ? `<span class="checked" role="status">${p.passed.filter(Boolean).length}/${d.steps.length} steps passed · checked ${new Date(p.lastCheck.at).toLocaleTimeString()}</span>` : "";
+
     return `${head}
       <div class="timer"><span class="figure"><span id="clock">${clock(elapsedMs(p))}</span> / ${clock(d.targetSeconds * 1000)}</span>
         <button class="link" data-act="pause">${p.pausedAt ? `${icon("play")}Resume clock` : `${icon("pause")}Pause clock`}</button></div>
       ${p.error ? `<div class="warning">${icon("alert")}<div>${esc(p.error)}</div></div>` : ""}
       <div class="task">${md(d.task)}</div>
-      <ol class="steps">${steps}</ol>
+      <ol class="steps" aria-label="Drill steps">${steps}</ol>
       ${warnings}
       <div class="actions">
-        <button class="primary" data-act="check" ${p.checking ? "disabled" : ""}>${p.checking ? "Checking…" : "Check"}</button>
+        <button class="primary" data-act="check" ${p.checking || complete ? "disabled" : ""}>${complete ? "Finishing…" : p.checking ? "Checking…" : "Check"}</button>
         ${checked}
       </div>
-      <div class="actions hints">
-        <span>Stuck?</span>${hintBtn(1, "Hint 1: the idea")}${hintBtn(2, "Hint 2: where to look")}${hintBtn(3, "Hint 3: the pattern")}${hintBtn(4, "Show the answer")}
-      </div>
-      <div class="actions minor"><button class="link" data-act="focus-term">${icon("terminal")}Go to terminal</button><button class="link" data-act="giveup">Give up</button></div>`;
+      <div class="actions minor"><button class="link" data-act="focus-term">${icon("terminal")}Go to terminal</button><button class="link" data-act="restart" data-id="${esc(d.id)}">Restart drill</button><button class="link" data-act="giveup">Give up</button></div>`;
   }
 
   private doneView(d: Drill) {

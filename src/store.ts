@@ -4,10 +4,13 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineDoc, Harness, type Extension } from "@earendil-works/pi-durable";
 import { IndexedDbStorage } from "@earendil-works/pi-durable/storage/indexeddb";
 import { createModels } from "@earendil-works/pi-ai/models";
+import type { Distro } from "./distros.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
-/** IndexedDB database holding progress. The Linux disk lives in a separate one (unkernel's "kwdisk:…"). */
-export const DB_NAME = "learn-linux.progress";
+/** IndexedDB database holding progress. The Linux disk is managed separately by unkernel. */
+export function progressDbName(distro: Distro) {
+  return distro === "alpine" ? "learn-linux.progress" : "learn-linux.progress.debian";
+}
 
 export type Hint = { step: number; level: number; text: string; at: number };
 export type CheckResult = { step: number; pass: boolean; output: string };
@@ -79,8 +82,8 @@ export const ProgressDoc = defineDoc<Progress>({
  * `harness.resume()`, after it has given them what they need (see `setTaskDeps`).
  * No model: hints are the drill author's text, so `models` is empty.
  */
-export async function openStore(extensions: Extension[] = []) {
-  const storage = await IndexedDbStorage.open(DB_NAME);
+export async function openStore(extensions: Extension[] = [], distro: Distro = "alpine") {
+  const storage = await IndexedDbStorage.open(progressDbName(distro));
   const registry = createRegistry();
   for (const e of extensions) registry.install(e);
   return Harness.open(storage, { models: createModels(), registry }, ctx);
@@ -105,7 +108,7 @@ export async function read(h: Store): Promise<Progress> {
 }
 
 /** Forget all progress (the Linux disk is reset separately). */
-export async function deleteStore(h?: Store) {
+export async function deleteStore(h?: Store, distro: Distro = "alpine") {
   await h?.close(ctx);
-  await IndexedDbStorage.delete(DB_NAME);
+  await IndexedDbStorage.delete(progressDbName(distro));
 }

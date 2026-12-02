@@ -36,7 +36,7 @@ steps:
       - Feed the bytes with `printf` so the input has no trailing newline.
     answer: printf 'audit sample' | openssl md5 > ~/evidence/fips-md5.txt
 ---
-An auditor asks what evidence supports a claim that this Alpine server operates in FIPS mode. Collect the kernel indicator, the providers active in this OpenSSL invocation, and the result of a digest probe. Leave the configuration as you found it.
+An auditor asks what evidence supports a claim that this server operates in FIPS mode. Collect the kernel indicator, the providers active in this OpenSSL invocation, and the result of a digest probe. Leave the configuration as you found it.
 
 <!-- answer -->
 ```sh

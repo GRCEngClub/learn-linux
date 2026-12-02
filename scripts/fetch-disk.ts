@@ -1,29 +1,40 @@
-// Put the pinned practice disk (disk.json) and unkernel's Alpine image in public/, checking the disk's
-// SHA-256. CI runs this instead of baking, so the drills are validated on exactly the bytes members get.
-//
-//   node scripts/fetch-disk.ts
+// Materialize each pinned practice template and its SDK-matched read-only distro in public/.
+// CI validates the same disk bytes served to learners.
 import { createHash } from "node:crypto";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
-import { existsSync, mkdirSync } from "node:fs";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { fetchDistro } from "unkernel/node";
+import { diskTargets, type DiskTarget } from "./disk-targets.ts";
 
 const REPO = "GRCEngClub/learn-linux";
-const FILE = "public/data.kwsparse.gz";
-const disk = JSON.parse(await readFile("disk.json", "utf8")) as { tag: string; sha256: string };
-const hash = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+await mkdir("public", { recursive: true });
 
-mkdirSync("public", { recursive: true });
-if (existsSync(FILE) && hash(await readFile(FILE)) === disk.sha256) {
-  console.log(`${FILE} already matches ${disk.tag}`);
-} else {
-  const url = `https://github.com/${REPO}/releases/download/${disk.tag}/data.kwsparse.gz`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const got = hash(bytes);
-  if (got !== disk.sha256) throw new Error(`${disk.tag}: SHA-256 is ${got}, disk.json pins ${disk.sha256}`);
-  await writeFile(FILE, bytes);
-  console.log(`${FILE} ← ${disk.tag} (${bytes.length} bytes, SHA-256 verified)`);
+async function fetchPracticeDisk(target: DiskTarget) {
+  const { template, manifest } = diskTargets[target];
+  const disk = JSON.parse(await readFile(manifest, "utf8")) as { tag: string; sha256: string; bundled?: boolean };
+  if (existsSync(template) && hash(await readFile(template)) === disk.sha256) {
+    console.log(`${template} already matches ${disk.tag}`);
+  } else {
+    const filename = basename(template);
+    let bytes: Uint8Array;
+    if (disk.bundled) {
+      bytes = await readFile(`templates/${filename}`);
+    } else {
+      const url = `https://github.com/${REPO}/releases/download/${disk.tag}/${filename}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      bytes = new Uint8Array(await res.arrayBuffer());
+    }
+    if (hash(bytes) !== disk.sha256) throw new Error(`${filename}: SHA-256 does not match ${manifest}`);
+    await writeFile(template, bytes);
+    console.log(`${template} ← ${disk.tag} (${bytes.length} bytes, SHA-256 verified)`);
+  }
+  const baseFile = `public/${target}.erofs.gz`;
+  await copyFile(await fetchDistro(target), baseFile); // Plain EROFS; see vite.config.ts.
+  console.log(`${baseFile} copied`);
 }
-await copyFile(await fetchDistro("alpine"), "public/alpine.erofs.gz"); // fetchDistro checks its hash; not gzipped, see src/machine.ts
-console.log("public/alpine.erofs.gz copied");
+
+await fetchPracticeDisk("alpine");
+await fetchPracticeDisk("debian");

@@ -4,15 +4,13 @@ type: task
 lesson: mounts
 controls: [CM-6, CM-7, CIS 4.1, CSF PR.PS-01]
 level: practitioner
-title: Lock down a scratch disk
+title: Lock down a scratch mount
 target_seconds: 420
 setup: |
   umount /mnt/scratch 2>/dev/null || true
   rm -f /srv/scratch.img /home/user/evidence/scratch-mount.txt
-  dd if=/dev/zero of=/srv/scratch.img bs=1M count=8 2>/dev/null
-  mkfs.ext4 -q -F /srv/scratch.img
   mkdir -p /mnt/scratch
-  mount -o loop /srv/scratch.img /mnt/scratch
+  mount -t tmpfs -o size=8m,exec,dev,suid tmpfs /mnt/scratch
   chmod 1777 /mnt/scratch
 cleanup: |
   umount /mnt/scratch 2>/dev/null || true

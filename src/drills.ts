@@ -23,15 +23,16 @@
 //   <!-- answer -->
 //   Full answer.
 import { parse } from "yaml";
+import type { Distro } from "./distros.ts";
 
 export const LESSONS = {
-  evidence: { title: "Finding evidence", blurb: "find, grep and pipes" },
-  accounts: { title: "Accounts and sudo", blurb: "users, groups, least privilege" },
-  permissions: { title: "File permissions", blurb: "modes, SUID, world-writable files" },
+  evidence: { title: "Finding evidence", blurb: "file searches and change approval records" },
+  accounts: { title: "Accounts and sudo", blurb: "access reviews and least privilege" },
+  permissions: { title: "File permissions", blurb: "file modes and private evidence extracts" },
   ssh: { title: "SSH hardening", blurb: "sshd configuration checks" },
   logs: { title: "Logs", blurb: "/var/log, syslog, timelines" },
   packages: { title: "Package inventory", blurb: "what is installed, which version" },
-  integrity: { title: "File integrity", blurb: "sha256sum baselines" },
+  integrity: { title: "File integrity", blurb: "checksum baselines and backup restore tests" },
   tls: { title: "TLS certificates", blurb: "openssl, expiry, key sizes" },
   encryption: { title: "Encryption", blurb: "cryptography settings and data at rest" },
   mounts: { title: "Mount options", blurb: "noexec, nodev, nosuid" },
@@ -50,6 +51,7 @@ export interface Step {
 export interface Drill {
   id: string;
   file: string;
+  distro?: Distro;
   type: "task" | "recall";
   lesson: Lesson;
   controls: string[];
@@ -68,13 +70,18 @@ export interface Drill {
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/;
 const CONTROL = /^(?:[A-Z]{2}-\d+(?:\(\d+\))?|CIS \d+\.\d+|CSF [A-Z]{2}\.[A-Z]{2}-\d{2})$/;
 
-export function parseDrill(source: string, file: string): Drill {
+export function parseDrill(source: string, file: string, distro?: Distro): Drill {
+  if (source.includes("{{adminGroup}}")) {
+    distro ??= "alpine";
+    source = source.replaceAll("{{adminGroup}}", distro === "alpine" ? "wheel" : "sudo");
+  }
   const m = FRONTMATTER.exec(source.replace(/\r\n/g, "\n"));
   if (!m) throw new Error(`${file}: missing --- frontmatter ---`);
   const fm = parse(m[1]) as Record<string, any>;
   const [taskPart, answerPart = ""] = m[2].split("<!-- answer -->");
   const task = taskPart.trim();
   for (const key of ["id", "type", "lesson"]) if (!fm[key]) throw new Error(`${file}: missing ${key}`);
+  if (fm.distro !== undefined && fm.distro !== "alpine" && fm.distro !== "debian") throw new Error(`${file}: unknown distro ${fm.distro}`);
   if (!(fm.lesson in LESSONS)) throw new Error(`${file}: unknown lesson ${fm.lesson}`);
   if (fm.type !== "task" && fm.type !== "recall") throw new Error(`${file}: type must be task or recall`);
   const level = fm.level ?? "beginner";
@@ -93,6 +100,7 @@ export function parseDrill(source: string, file: string): Drill {
   return {
     id: String(fm.id),
     file,
+    distro: fm.distro ?? distro,
     type: fm.type,
     lesson: fm.lesson,
     controls,
@@ -109,12 +117,24 @@ export function parseDrill(source: string, file: string): Drill {
   };
 }
 
-/** Parse a set of drill files ({ path: source }), sorted by lesson order then path; ids must be unique. */
-export function parseDrills(files: Record<string, string>): Drill[] {
-  return orderDrills(Object.entries(files).map(([file, src]) => parseDrill(src, file)));
+/** Compile the native admin group into instructions and scripts before YAML parsing. */
+export function parseDrillVariants(source: string, file: string): Drill[] {
+  if (!source.includes("{{adminGroup}}")) return [parseDrill(source, file)];
+  const variants: Drill[] = [];
+  for (const distro of ["alpine", "debian"] as const) {
+    const drill = parseDrill(source, file, distro);
+    if (drill.distro === distro) variants.push(drill);
+  }
+  return variants;
 }
 
-export function orderDrills(drills: Drill[]): Drill[] {
+/** Parse a set of drill files ({ path: source }), sorted by lesson order then path; ids must be unique. */
+export function parseDrills(files: Record<string, string>, distro: Distro = "alpine"): Drill[] {
+  return orderDrills(Object.entries(files).flatMap(([file, src]) => parseDrillVariants(src, file)), distro);
+}
+
+export function orderDrills(variants: Drill[], distro: Distro = "alpine"): Drill[] {
+  const drills = variants.filter((d) => !d.distro || d.distro === distro);
   const order = Object.keys(LESSONS);
   drills.sort((a, b) => order.indexOf(a.lesson) - order.indexOf(b.lesson) || a.file.localeCompare(b.file));
   const seen = new Set<string>();

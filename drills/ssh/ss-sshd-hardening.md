@@ -7,6 +7,7 @@ level: practitioner
 title: SSH server hardening
 target_seconds: 480
 setup: |
+  install -d -m 755 /run/sshd
   rm -f /etc/ssh/sshd_config.d/50-lab.conf /home/user/evidence/sshd-effective.txt
   mkdir -p /etc/ssh/sshd_config.d
   printf '%s\n' '# Added by the vendor install script' 'PermitRootLogin yes' 'PasswordAuthentication yes' 'X11Forwarding yes' 'MaxAuthTries 10' > /etc/ssh/sshd_config.d/50-lab.conf
