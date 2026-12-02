@@ -74,21 +74,32 @@ PR.AA-05. A drill can cover part of a safeguard or outcome. Verify identifiers a
 - **No network, no daemons.** The page has no internet, and processes do not survive a reload. Every tool
   must be in the baked disk (`scripts/bake-disk.ts`); a drill that needs a running service starts it in its checks.
 
+## Alpine and Debian
+
+Drills run on both distributions by default. Prefer common utilities such as `crontab -u root -l`
+when the underlying system paths differ. Use `{{adminGroup}}` in a shared drill to name the
+distribution's privileged group in its text, commands and checks. The build substitutes `wheel` for
+Alpine and `sudo` for Debian.
+
+For a task that teaches different tools on each distribution, give both versions the same drill ID
+and lesson, and set `distro: alpine` or `distro: debian` in each file. See the two
+`pk-package-inventory` files for the apk and dpkg-query versions. Each learner sees the version
+for their selected machine.
+
 ## Testing a drill
 
-`npm run validate [ID...]` boots the same Linux in Node and, for each drill: cleanup, setup, the checks must
-**fail**, run the answer as `user` (step by step when every step has an `answer`), the checks must **pass**, no
-warning may fire, cleanup.
+Run `npm run fetch-disk` to prepare both pinned machines. Run `npm run validate -- my-drill-id` to
+test the scenario on both distributions, or `npm run validate -- --distro debian my-drill-id` to
+test a single machine. The validator starts from a clean scenario, runs the answer step by step as
+the learner, checks the result and warnings, then repeats the drill. Exercise the drill's common
+mistakes in the app too.
 
-1. `npm run validate my-drill-id` until it prints `✓`.
-2. Run the drill once in the app (`npm run dev`) and make each common mistake, to see the warnings fire.
-
-A new tool for drills means a new practice disk:
-
-1. Add it to `PACKAGES` in `scripts/bake-disk.ts`, then `npm run bake` and `npm run validate`.
-2. `npm run publish-disk` uploads the template as a GitHub Release named after its SHA-256 and rewrites `disk.json`.
-3. Commit `disk.json`. CI fetches exactly that file, checks its hash, validates every drill on it and deploys.
-   Members move onto the new disk on their next visit (files they made in the terminal are reset; progress stays).
+When a drill needs another tool, update the appropriate package list in `scripts/bake-disk.ts`.
+For Debian, run `npm run bake -- debian` followed by `npm run validate -- --distro debian`. To
+publish that template, run `npm run publish-disk -- debian` and commit the updated `debian-disk.json`.
+The equivalent Alpine commands use `alpine` and write `disk.json`. The fetch script downloads each
+template from its pinned GitHub Release and checks its hash against the manifest. A new template gives members a
+fresh practice disk on that distribution. Their drill history stays saved.
 
 ## Content rules
 

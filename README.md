@@ -3,7 +3,7 @@
 Learn Linux by collecting audit evidence: short, hands-on drills on a real Linux machine that runs in your
 browser tab. Built for the GRC Engineering Club.
 
-> **Status: experimental.** 13 drills across 11 lessons, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
+> **Status: experimental.** 17 drills across 11 lessons, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
 
 ## Who it is for
 
@@ -12,12 +12,17 @@ Each drill is a small task framed by a NIST SP 800-53 control, with related CIS 
 `~/evidence/`, and fix what you find. You type every command; **Check** tells you which steps are done.
 
 Nothing to install: the machine is [unkernel](https://unkernel.dev), a Linux kernel compiled to
-WebAssembly, running Alpine Linux. The terminal and drill checks have been exercised in Chromium,
+WebAssembly. Choose Debian 13 or Alpine Linux when you first open the app, or switch distributions
+in Settings. Each machine keeps its own files, drill attempts and review dates. The package
+inventory drill uses `dpkg-query` on Debian and `apk` on Alpine. The terminal and drill checks have been exercised in Chromium,
 Firefox and WebKit. Safari requires version 27 or later for WebAssembly JavaScript Promise Integration.
 See [WebKit’s release notes](https://webkit.org/blog/18325/webkit-features-for-safari-27-0/) and
 [browser test results](https://github.com/GRCEngClub/learn-linux/issues/4).
-Your files and progress stay in your browser
-(IndexedDB). The compressed practice disk is 19.6 MB. The terminal JavaScript loads when you start or resume a drill.
+Your files and progress stay in your browser. The practice machine saves files in the origin private
+file system (OPFS) on supported browsers. If your current practice disk is in IndexedDB, choose **Migrate**
+to keep your files or **Start fresh** to restore the practice machine from its template. Your drill
+history and review dates stay in IndexedDB with either choice. The app loads only the selected distribution’s disk and system image.
+The terminal JavaScript loads when you start or resume a drill.
 
 ## Principles
 
@@ -32,27 +37,27 @@ You need Node 24+.
 
 ```sh
 npm install
-npm run fetch-disk  # once: downloads the published practice disk pinned in disk.json
+npm run fetch-disk  # once: prepares both pinned practice disks and system images
 npm run dev         # the app at http://localhost:5173
-npm run validate    # test every drill with its own answer
+npm run validate    # test every drill on both distributions
 npm run check       # type-check
 npm run build       # static site in dist/, ready for GitHub Pages
 ```
 
 Pushing to `main` deploys to https://grcengclub.github.io/learn-linux/. To change the tools on the machine,
-see "A new tool for drills" in `docs/writing-drills.md` (bake, publish, commit `disk.json`).
+see "A new tool for drills" in `docs/writing-drills.md` for the baking and publication commands.
 
 ## Lessons
 
 | Lesson | NIST SP 800-53 controls |
 |---|---|
-| Finding evidence (find, grep, pipes) | AU-6, AC-2 |
+| Finding evidence and reconciling change approvals | AU-6, AC-2, CM-3 |
 | Accounts and sudo | AC-2, AC-6 |
-| File permissions | AC-3, CM-6 |
+| File permissions and private evidence extracts | AC-3, CM-6, SI-12(1) |
 | SSH hardening | AC-17, IA-2, SC-13, SC-8 |
 | Logs | AU-2, AU-3, AU-6 |
 | Package inventory | CM-8, SI-2 |
-| File integrity (sha256sum) | SI-7 |
+| File integrity and backup restore testing | SI-7, CP-9(1) |
 | TLS certificates | SC-8, SC-13, SC-17 |
 | Encryption | SC-28, SC-13 |
 | Mount options | CM-6, CM-7 |
@@ -68,4 +73,4 @@ Not possible on this kernel: firewall rules (no netfilter), auditd, SELinux/AppA
 
 ## License
 
-Code: MIT. The practice machine is unkernel (SDK MIT; kernel GPL-2.0) running Alpine Linux packages under their own licenses.
+Code: MIT. The practice machine is unkernel (SDK MIT; kernel GPL-2.0) running Debian and Alpine Linux packages under their respective licenses.

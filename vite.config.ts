@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
-import { parseDrill } from "./src/drills.ts";
+import { parseDrillVariants } from "./src/drills.ts";
 import { defineConfig, type ViteDevServer, type PreviewServer } from "vite";
 
-// The Alpine image uses a .gz suffix to avoid dynamic compression on Pages, but contains plain EROFS.
-function serveAlpineImage(server: ViteDevServer | PreviewServer) {
+// Each distro image uses a .gz suffix to avoid dynamic compression on Pages, but contains plain EROFS.
+function serveDistroImage(server: ViteDevServer | PreviewServer) {
   server.middlewares.use((req, res, next) => {
-    if (req.url?.endsWith("/alpine.erofs.gz")) {
+    if (req.url?.endsWith(".erofs.gz")) {
       req.headers["accept-encoding"] = "identity";
       const original = res.setHeader.bind(res);
       res.setHeader = (key, value) => key.toLowerCase() === "content-encoding" ? res : original(key, value);
@@ -20,15 +20,15 @@ export default defineConfig({
   base: "./",
   plugins: [{
     name: "no-gzip-header-for-erofs",
-    configureServer: serveAlpineImage,
-    configurePreviewServer: serveAlpineImage,
+    configureServer: serveDistroImage,
+    configurePreviewServer: serveDistroImage,
   }, {
     name: "drill-frontmatter",
     async load(id) {
       if (!id.endsWith(".md?drill")) return;
       const path = id.slice(0, -"?drill".length);
-      const drill = parseDrill(await readFile(path, "utf8"), relative(resolve("drills"), path));
-      return `export default ${JSON.stringify(drill)}`;
+      const variants = parseDrillVariants(await readFile(path, "utf8"), relative(resolve("drills"), path));
+      return `export default ${JSON.stringify(variants)}`;
     },
   }],
   build: { target: "es2023", outDir: "dist", emptyOutDir: true },

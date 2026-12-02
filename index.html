@@ -9,21 +9,30 @@
 <link rel="icon" href="./logo.jpeg">
 </head>
 <body data-view="home" data-panel="instructions">
-  <header class="top">
+  <header class="top" inert>
     <a class="brand" href="./" aria-label="Learn Linux, GRC Engineering Club"><img src="./logo.jpeg" alt="" width="28" height="28"><b>Learn Linux</b><span>GRC Engineering Club</span></a>
     <details class="menu">
       <summary><svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>Settings</summary>
       <div class="menu-body">
+        <span id="current-distro"></span>
+        <button id="switch-distro">Switch distribution</button>
+        <label class="terminal-size-setting" for="terminal-text-size">Terminal text size
+          <select id="terminal-text-size">
+            <option value="13" selected>13 px (default)</option>
+            <option value="16">16 px</option>
+            <option value="20">20 px</option>
+          </select>
+        </label>
         <button id="reset-machine">Reset the Linux machine</button>
         <button id="reset-progress">Forget my progress</button>
       </div>
     </details>
   </header>
-  <nav class="drill-panels" aria-label="Drill workspace">
+  <nav class="drill-panels" aria-label="Drill workspace" inert>
     <button type="button" id="show-instructions" aria-controls="main" aria-pressed="true">Instructions</button>
     <button type="button" id="show-terminal" aria-controls="term-pane" aria-pressed="false">Terminal</button>
   </nav>
-  <div class="layout">
+  <div class="layout" inert>
     <main id="main"></main>
     <section class="term-pane" id="term-pane" aria-label="Terminal">
       <div class="term-window">
@@ -54,12 +63,33 @@
       <div class="term-bar">
         <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="title">Learn Linux · boot</span>
-        <span class="status"><span class="dot"></span>starting</span>
+        <span class="status"><span class="dot"></span><span id="boot-status">starting</span></span>
       </div>
       <p id="boot-msg" role="status">Starting</p>
+      <form id="distro-picker" aria-labelledby="boot-msg" hidden>
+        <p>Each distribution keeps its own files and drill progress. You can switch in Settings.</p>
+        <div>
+          <button type="submit" value="alpine">Alpine Linux</button>
+          <button type="submit" value="debian">Debian 13</button>
+        </div>
+      </form>
       <div class="boot-bar" aria-hidden="true"><i></i></div>
+      <div class="boot-actions">
+        <button id="boot-retry" hidden>Try again</button>
+        <button id="boot-change" hidden>Choose distribution</button>
+      </div>
     </div>
   </div>
+  <dialog id="disk-migration" aria-labelledby="migration-title" aria-describedby="migration-copy migration-fresh">
+    <span class="disk-icon" aria-hidden="true">&gt;_</span>
+    <h2 id="migration-title">Move your practice disk</h2>
+    <p id="migration-copy">Your Linux machine has <strong id="disk-size"></strong> saved in IndexedDB. Close other Learn Linux tabs first. Migrate copies your files to OPFS, the browser’s file storage, then removes the old copy.</p>
+    <p id="migration-fresh">Start fresh permanently discards your machine changes and restores the practice disk. Your drill history and review dates stay saved. If you start fresh mid-drill, restart that drill from All drills.</p>
+    <form method="dialog">
+      <button value="fresh">Start fresh</button>
+      <button value="migrate" class="primary" autofocus>Migrate</button>
+    </form>
+  </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
   <script type="module" src="./src/main.ts"></script>
 </body>

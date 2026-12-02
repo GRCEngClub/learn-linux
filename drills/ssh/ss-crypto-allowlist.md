@@ -7,6 +7,7 @@ level: practitioner
 title: Restrict SSH algorithms
 target_seconds: 480
 setup: |
+  install -d -m 755 /run/sshd
   install -d /etc/ssh/sshd_config.d
   printf '%s\n' 'Ciphers chacha20-poly1305@openssh.com,aes256-ctr' 'MACs hmac-sha2-256,umac-128@openssh.com' 'KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256' > /etc/ssh/sshd_config.d/00-lab-crypto.conf
   sshd -T | grep -E '^(ciphers|macs|kexalgorithms) ' | sort > /root/lab-ssh-algorithms

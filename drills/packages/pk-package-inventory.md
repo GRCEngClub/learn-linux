@@ -2,6 +2,7 @@
 id: pk-package-inventory
 type: task
 lesson: packages
+distro: alpine
 controls: [CM-8, SI-2, CIS 2.1, CSF ID.AM-02]
 level: beginner
 title: Package inventory

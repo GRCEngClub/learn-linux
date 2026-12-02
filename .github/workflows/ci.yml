@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm run check
 
-      # CI fetches the published disk pinned in disk.json and checks its hash, then validates every drill with its own answer.
+      # Verify the pinned practice disks and run each drill on Alpine and Debian.
       - run: npm run fetch-disk
       - run: npm run validate
       - run: npm run build

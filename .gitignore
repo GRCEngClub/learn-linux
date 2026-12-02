@@ -3,6 +3,8 @@ dist/
 spikes/out/
 spikes/browser/public/
 public/alpine.erofs*
+public/debian.erofs*
+public/debian-data.kwsparse.gz
 public/data.kwsparse.gz
 .playwright-mcp/
 .cache/

@@ -1,4 +1,4 @@
-# Fetch the pinned practice disk, validate every drill with its own answer, build the site, deploy to Pages.
+# Fetch the pinned practice disks, validate both distributions, build the site, and deploy to Pages.
 name: Deploy to GitHub Pages
 
 on:
@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run check
 
-      # The disk is not rebuilt here: CI fetches the published one pinned in disk.json and checks its hash.
+      # Package the same verified Alpine and Debian disks used by the validator.
       - run: npm run fetch-disk
       - run: npm run validate
       - run: npm run build
