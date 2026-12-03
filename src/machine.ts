@@ -10,6 +10,7 @@ import { LEARNER } from "./target.ts";
 import type { MigrationUpdate } from "./disk-migration.worker.ts";
 
 export type BootStatus = (msg: string) => void;
+export type BootedMachine = { vm: KernelHandle; seeded: boolean };
 type ChooseMigration = (savedBytes: number) => Promise<"migrate" | "fresh">;
 
 const asset = (name: string) => new URL(`${import.meta.env.BASE_URL}${name}`, location.href).href;
@@ -92,7 +93,7 @@ async function selectBackend(status: BootStatus, choose: ChooseMigration, versio
   return { backend: "opfs", clearLegacy: true };
 }
 
-async function startMachine(status: BootStatus, choose: ChooseMigration, distro: Distro): Promise<KernelHandle> {
+async function startMachine(status: BootStatus, choose: ChooseMigration, distro: Distro): Promise<BootedMachine> {
   const image = images[distro];
   const version = image.version;
   status("Loading the practice disk…");
@@ -101,10 +102,16 @@ async function startMachine(status: BootStatus, choose: ChooseMigration, distro:
   const template = new Uint8Array(await response.arrayBuffer());
   const disk = await selectBackend(status, choose, version);
   status("Starting Linux…");
-  // Pages serves this plain EROFS image as application/gzip to preserve byte ranges.
+  // Pages serves these plain EROFS images as application/gzip to preserve byte ranges.
+  // Alpine is under 4 MiB, so fetch it in a single 4 MiB chunk to avoid follow-up range requests
+  // failing with EIO when GitHub Pages edge nodes serve 1-second-drifted ETags for the same file.
+  const distroUrl = asset(`${distro}.erofs.gz`);
+  const distroSource = distro === "alpine"
+    ? { kind: "http" as const, url: distroUrl, readOnly: true, chunkSize: 4 * 1024 * 1024, prefetch: false as const }
+    : distroUrl;
   const vm = await createKernel({
     worker: true,
-    distro: asset(`${distro}.erofs.gz`),
+    distro: distroSource,
     disks: [{ kind: "data", template, version, backend: disk.backend }],
   });
   try {
@@ -134,14 +141,14 @@ async function startMachine(status: BootStatus, choose: ChooseMigration, distro:
       }
     }
     machine = { vm, disk, version };
-    return vm;
+    return { vm, seeded: Boolean(data.seeded) };
   } catch (error) {
     await vm.stop();
     throw error;
   }
 }
 
-export async function bootMachine(status: BootStatus, choose: ChooseMigration, distro: Distro = "alpine"): Promise<KernelHandle> {
+export async function bootMachine(status: BootStatus, choose: ChooseMigration, distro: Distro = "alpine"): Promise<BootedMachine> {
   status("Checking this browser…");
   const support = await checkSupport();
   if (!support.ok) {

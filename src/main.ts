@@ -4,7 +4,7 @@ import { orderDrills, type Drill } from "./drills.ts";
 import { Engine } from "./engine.ts";
 import type { Distro } from "./distros.ts";
 import { ALPINE_DISK_VERSION, bootMachine, resetMachine } from "./machine.ts";
-import { deleteStore, openStore, progressDbName } from "./store.ts";
+import { deleteStore, openStore, progressDbName, read, update } from "./store.ts";
 import { Target } from "./target.ts";
 import { LearnLinuxTasks, setDayMs, setTaskDeps } from "./tasks.ts";
 import { UI } from "./ui.ts";
@@ -144,13 +144,30 @@ try {
   document.getElementById("current-distro")!.textContent = distroName[distro];
   switchButton.textContent = `Switch to ${distroName[distro === "alpine" ? "debian" : "alpine"]}`;
   const drills = orderDrills(Object.values(modules).flat(), distro);
-  const vm = await bootMachine((m) => (bootMsg.textContent = m), chooseMigration, distro);
+  const { vm, seeded } = await bootMachine((m) => (bootMsg.textContent = m), chooseMigration, distro);
   store = await openStore([LearnLinuxTasks], distro);
   const engine = new Engine(store, drills, (m) => ui.say(m));
+  const target = new Target(vm);
   // Durable tasks (an attempt left open, review timers) pick up where they left off once deps are set.
-  setTaskDeps({ target: new Target(vm), drills });
+  setTaskDeps({ target, drills });
   store.resume();
   await engine.resumeAfterRestart();
+  // If the practice disk was just seeded (e.g. after "Reset the Linux machine", "Start fresh", or a
+  // disk version bump), restore the active drill's scenario files in place without losing progress.
+  if (seeded) {
+    const p = await read(store);
+    const drill = p.phase === "running" ? engine.drill(p.drillId) : undefined;
+    if (drill?.setup) {
+      bootMsg.textContent = "Setting up the machine…";
+      const setup = await target.runScript(drill.setup, 120);
+      await vm.sync().catch(() => {});
+      await update(store, (q) => {
+        if (q.phase === "running" && q.drillId === drill.id) {
+          q.error = setup.ok ? null : `Setup failed: ${setup.output.split("\n").pop()}`;
+        }
+      });
+    }
+  }
   ui = new UI(engine, vm);
   await ui.run();
   localStorage.setItem(distroPreference, distro);
