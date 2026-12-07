@@ -5,7 +5,7 @@ import {
 } from "unkernel/web";
 import alpineDisk from "../disk.json";
 import debianDisk from "../debian-disk.json";
-import type { Distro } from "./distros.ts";
+import { ALPINE_SINGLE_CHUNK_BYTES, type Distro } from "./distros.ts";
 import { LEARNER } from "./target.ts";
 import type { MigrationUpdate } from "./disk-migration.worker.ts";
 
@@ -103,11 +103,11 @@ async function startMachine(status: BootStatus, choose: ChooseMigration, distro:
   const disk = await selectBackend(status, choose, version);
   status("Starting Linux…");
   // Pages serves these plain EROFS images as application/gzip to preserve byte ranges.
-  // Alpine is under 4 MiB, so fetch it in a single 4 MiB chunk to avoid follow-up range requests
-  // failing with EIO when GitHub Pages edge nodes serve 1-second-drifted ETags for the same file.
+  // Fetch Alpine in one chunk so follow-up range requests cannot fail with EIO when GitHub Pages
+  // edge nodes serve 1-second-drifted ETags for the same file (pithings/unkernel#239).
   const distroUrl = asset(`${distro}.erofs.gz`);
   const distroSource = distro === "alpine"
-    ? { kind: "http" as const, url: distroUrl, readOnly: true, chunkSize: 4 * 1024 * 1024, prefetch: false as const }
+    ? { kind: "http" as const, url: distroUrl, readOnly: true, chunkSize: ALPINE_SINGLE_CHUNK_BYTES, prefetch: false as const }
     : distroUrl;
   const vm = await createKernel({
     worker: true,
