@@ -1,0 +1,153 @@
+# Check npm for new unkernel releases daily, verify all drills against them, and open or update a bump PR.
+name: Bump unkernel
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Specific unkernel version to bump to (defaults to npm latest)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump-unkernel
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BRANCH: bump/unkernel
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check for a newer unkernel release
+        id: check
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          CURRENT=$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).dependencies.unkernel')
+          if [ -n "$REQUESTED_VERSION" ]; then
+            TARGET=$(npm view "unkernel@${REQUESTED_VERSION}" version)
+          else
+            TARGET=$(npm view unkernel version)
+          fi
+
+          if [ -z "$TARGET" ]; then
+            echo "Could not resolve target unkernel version." >&2
+            exit 1
+          fi
+
+          echo "current=${CURRENT}" >> "$GITHUB_OUTPUT"
+          echo "target=${TARGET}" >> "$GITHUB_OUTPUT"
+
+          if [ "$CURRENT" = "$TARGET" ]; then
+            echo "unkernel is already up to date (${CURRENT})."
+            echo "should_bump=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Skip if an open bump PR is already targeting this version on top of current main.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$EXISTING_PR" ] && git fetch --quiet --depth=2 origin "$BRANCH"; then
+            PR_VERSION=$(git show "origin/${BRANCH}:package.json" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0, "utf8")); console.log(d.dependencies.unkernel);')
+            PR_BASE=$(git rev-parse "origin/${BRANCH}^" 2>/dev/null || true)
+            if [ "$PR_VERSION" = "$TARGET" ] && [ "$PR_BASE" = "$(git rev-parse HEAD)" ]; then
+              echo "PR #${EXISTING_PR} already bumps unkernel to ${TARGET} on top of main."
+              echo "should_bump=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "New unkernel version available: ${CURRENT} -> ${TARGET}"
+          echo "should_bump=true" >> "$GITHUB_OUTPUT"
+
+      - name: Update unkernel
+        if: steps.check.outputs.should_bump == 'true'
+        env:
+          TARGET: ${{ steps.check.outputs.target }}
+        run: npm install --save-exact "unkernel@${TARGET}"
+
+      - name: Verify type-check, drills, and build
+        if: steps.check.outputs.should_bump == 'true'
+        run: |
+          set -euo pipefail
+          npm run check
+          npm run fetch-disk
+          npm run validate
+          npm run build
+
+      - name: Open or update bump PR
+        if: steps.check.outputs.should_bump == 'true'
+        env:
+          CURRENT: ${{ steps.check.outputs.current }}
+          TARGET: ${{ steps.check.outputs.target }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Bump unkernel to ${TARGET}"
+          git push --force origin "$BRANCH"
+
+          OLD_SHA=""
+          NEW_SHA=""
+          if [[ "$CURRENT" =~ -([0-9a-f]{7,})$ ]]; then OLD_SHA="${BASH_REMATCH[1]}"; fi
+          if [[ "$TARGET" =~ -([0-9a-f]{7,})$ ]]; then NEW_SHA="${BASH_REMATCH[1]}"; fi
+
+          {
+            echo "Bumps \`unkernel\` from \`${CURRENT}\` to \`${TARGET}\`."
+            echo ""
+            if [ -n "$OLD_SHA" ] && [ -n "$NEW_SHA" ] && [ "$OLD_SHA" != "$NEW_SHA" ]; then
+              echo "### Upstream changes"
+              echo "Compare: https://github.com/pithings/unkernel/compare/${OLD_SHA}...${NEW_SHA}"
+              echo ""
+              COMPARE_JSON=$(gh api "repos/pithings/unkernel/compare/${OLD_SHA}...${NEW_SHA}" 2>/dev/null || true)
+              if [ -n "$COMPARE_JSON" ]; then
+                COMMITS=$(printf '%s' "$COMPARE_JSON" | jq -r '.commits[:30][] | "- `" + .sha[0:7] + "` " + (.commit.message | split("\n")[0])' 2>/dev/null || true)
+                TOTAL=$(printf '%s' "$COMPARE_JSON" | jq -r '.total_commits // 0' 2>/dev/null || echo "0")
+                if [ -n "$COMMITS" ]; then
+                  echo "$COMMITS"
+                  if [ "$TOTAL" -gt 30 ] 2>/dev/null; then
+                    echo "- …and $((TOTAL - 30)) more commits"
+                  fi
+                  echo ""
+                fi
+              fi
+            fi
+            echo "### Verification"
+            echo "All checks passed in the [bump workflow run](${RUN_URL}):"
+            echo "- \`npm run check\`"
+            echo "- \`npm run fetch-disk\`"
+            echo "- \`npm run validate\` (Alpine and Debian)"
+            echo "- \`npm run build\`"
+            echo ""
+            echo "_Note: PRs created by \`GITHUB_TOKEN\` do not trigger the \`CI\` workflow automatically; this workflow already ran the same checks before opening the PR._"
+          } > /tmp/pr-body.md
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "Bump unkernel to ${TARGET}" --body-file /tmp/pr-body.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "Bump unkernel to ${TARGET}" --body-file /tmp/pr-body.md
+          fi
