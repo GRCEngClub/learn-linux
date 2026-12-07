@@ -96,6 +96,8 @@ export const DrillAttempt = defineTask<AttemptIn, AttemptState, { pass: boolean 
       const t = D().target;
       if (drill.cleanup) await t.runScript(drill.cleanup, 60);
       const setup = drill.setup ? await t.runScript(drill.setup, 120) : { ok: true, output: "" };
+      // Flush the Linux disk before moving past setup so a reload cannot resume in `act` without the scenario files.
+      await t.vm.sync().catch(() => {});
       await runtime.commit(async (tx) => {
         const q = (await tx.doc(ProgressDoc)) as unknown as Progress;
         q.drillId = drill.id;
@@ -148,7 +150,10 @@ export const DrillAttempt = defineTask<AttemptIn, AttemptState, { pass: boolean 
     },
     finish: async (task, runtime, context) => {
       const drill = drillById(task.input.drillId)!;
-      if (drill.cleanup) await D().target.runScript(drill.cleanup, 60);
+      if (drill.cleanup) {
+        await D().target.runScript(drill.cleanup, 60);
+        await D().target.vm.sync().catch(() => {});
+      }
       const verdict = task.state.checkpoint.verdict;
       await runtime.commit(async (tx) => {
         const q = (await tx.doc(ProgressDoc)) as unknown as Progress;
@@ -186,7 +191,10 @@ export const DrillAttempt = defineTask<AttemptIn, AttemptState, { pass: boolean 
   // Stopped (another drill started): clean the machine and go idle.
   abort: async (task, runtime, context) => {
     const drill = drillById(task.input.drillId);
-    if (drill?.cleanup) await D().target.runScript(drill.cleanup, 60);
+    if (drill?.cleanup) {
+      await D().target.runScript(drill.cleanup, 60);
+      await D().target.vm.sync().catch(() => {});
+    }
     await runtime.commit(async (tx) => {
       const q = (await tx.doc(ProgressDoc)) as unknown as Progress;
       if (q.drillTaskId === (runtime.taskId as unknown)) {
