@@ -103,15 +103,11 @@ async function startMachine(status: BootStatus, choose: ChooseMigration, distro:
   const disk = await selectBackend(status, choose, version);
   status("Starting Linux…");
   // Pages serves these plain EROFS images as application/gzip to preserve byte ranges.
-  // Alpine is under 4 MiB, so fetch it in a single 4 MiB chunk to avoid follow-up range requests
-  // failing with EIO when GitHub Pages edge nodes serve 1-second-drifted ETags for the same file.
-  const distroUrl = asset(`${distro}.erofs.gz`);
-  const distroSource = distro === "alpine"
-    ? { kind: "http" as const, url: distroUrl, readOnly: true, chunkSize: 4 * 1024 * 1024, prefetch: false as const }
-    : distroUrl;
+  // Ignore ETag/Last-Modified because sibling GitHub Pages edge nodes can disagree by 1 second on
+  // the same file; unkernel still validates the image's total byte size (pithings/unkernel#239).
   const vm = await createKernel({
     worker: true,
-    distro: distroSource,
+    distro: { kind: "http", url: asset(`${distro}.erofs.gz`), readOnly: true, ignoreValidator: true },
     disks: [{ kind: "data", template, version, backend: disk.backend }],
   });
   try {
