@@ -182,6 +182,23 @@ warnings:
     text: "`nginx -t` reports a syntax error. Fix `/etc/nginx/conf.d/portal.conf` before reloading or the portal will fail to reload."
   - check: sha256sum -c --quiet /root/pqc-tls/inputs.sha256
     text: The portal certificate or private key changed. Edit only `/etc/nginx/conf.d/portal.conf` and keep private keys out of `~/evidence/`.
+agent:
+  prompt: |
+    Enable hybrid TLS 1.3 key exchange on `<host>` (`/etc/nginx/conf.d/<site>.conf`) without breaking legacy clients or touching certificates/private keys.
+    1. Inspect `/etc/nginx/conf.d/<site>.conf` to read the host’s current classical curve (`<classical>`, e.g., `secp384r1` or `X25519`), then choose a matching supported hybrid group (`<hybrid>`, e.g., `SecP384r1MLKEM1024` or `X25519MLKEM768`) from `openssl list -tls-groups -tls1_3`.
+    2. Capture a live baseline probe offering that exact `<hybrid>:<classical>` pair (`openssl s_client -connect <host>:443 -tls1_3 -brief -groups <hybrid>:<classical> -verify_hostname <host> -verify_return_error </dev/null 2>&1`) and save it to `~/evidence/tls-before.txt`.
+    3. Update `ssl_ecdh_curve <hybrid>:<classical>;` in `/etc/nginx/conf.d/<site>.conf`, validate with `sudo nginx -t`, and reload gracefully with `sudo nginx -s reload`.
+    4. Probe `<host>:443` twice: first with the exact same `-groups <hybrid>:<classical>` command (save to `~/evidence/tls-after.txt`), then with `-groups <classical>` alone to prove legacy fallback still connects.
+    5. Show `diff -u ~/evidence/tls-before.txt ~/evidence/tls-after.txt` and state explicitly what stayed classical.
+  verify:
+    - >-
+      Inspect the `diff -u`: verify the same `-groups <hybrid>:<classical>` offer was used before and after, `Peer Temp Key` switched to `Negotiated TLS1.3 group`, **and** `Verification: OK` + `Verified peername` still pass.
+    - >-
+      Confirm the agent actually ran a legacy-only probe with `-groups <classical>` matching the configured fallback curve—agents often drop classical fallback curves and silently break older clients.
+    - >-
+      Check that `nginx -t` and `nginx -s reload` ran (an un-reloaded edit passes a file grep but does nothing on port 443).
+    - >-
+      Confirm private keys and certs were untouched and the summary notes that certificate authentication (e.g., ECDSA/RSA) is still classical.
 ---
 `nginx` is serving `portal.example.org:443` with TLS 1.3 and AES-256-GCM. The change ticket calls for hybrid key establishment under RFC 10024 while keeping classical P-384 fallback for legacy clients. Capture a live baseline probe, update `/etc/nginx/conf.d/portal.conf`, validate and reload `nginx`, and prove what changed.
 

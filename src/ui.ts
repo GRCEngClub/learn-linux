@@ -50,6 +50,7 @@ const ICONS = {
   terminal: '<path d="M12 19h8"/><path d="m4 17 6-6-6-6"/>',
   pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
   play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 } as const;
 const icon = (name: keyof typeof ICONS) => `<svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const tags = (d: Drill) => d.controls.map((c) => `<span class="tag">${esc(c)}</span>`).join("");
@@ -372,6 +373,17 @@ export class UI {
       case "focus-term":
         this.focusTerminal();
         break;
+      case "copy-agent-prompt": {
+        const prompt = drill?.agent?.prompt;
+        if (!prompt) break;
+        try {
+          await navigator.clipboard.writeText(prompt);
+          this.say("Copied agent prompt to clipboard.");
+        } catch {
+          this.say("Could not access clipboard. Select and copy the prompt directly.");
+        }
+        break;
+      }
     }
   }
 
@@ -587,7 +599,31 @@ export class UI {
         <button class="primary" data-act="check" ${p.checking || complete ? "disabled" : ""}>${complete ? "Finishing…" : p.checking ? "Checking…" : "Check"}</button>
         ${checked}
       </div>
+      ${this.agentGuideView(d, false)}
       <div class="actions minor"><button class="link" data-act="focus-term">${icon("terminal")}Go to terminal</button><button class="link" data-act="restart" data-id="${esc(d.id)}">Restart drill</button><button class="link" data-act="giveup">Give up</button></div>`;
+  }
+
+  private agentGuideView(d: Drill, expanded: boolean) {
+    if (!d.agent) return "";
+    const body = `
+      <div class="agent-guide-head">
+        <p class="agent-guide-sub">${expanded
+          ? "Adapt this prompt for your own hosts, then check the agent’s receipts yourself."
+          : "Work through the drill by hand first. At work, give an AI agent scoped constraints like these and verify its raw output."}</p>
+        <button class="small" type="button" data-act="copy-agent-prompt" data-id="${esc(d.id)}">${icon("copy")}Copy prompt</button>
+      </div>
+      <pre class="agent-prompt">${esc(d.agent.prompt)}</pre>
+      <h4>Verify the agent’s receipts</h4>
+      <ul class="agent-verify">${d.agent.verify.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`;
+    if (expanded) {
+      return `<section class="agent-guide agent-guide-card" aria-label="Working with an AI agent">
+        <h3>On the job: prompting &amp; verifying an AI agent</h3>${body}
+      </section>`;
+    }
+    return `<details class="agent-guide">
+      <summary>On the job: how to prompt &amp; verify an AI agent</summary>
+      <div class="agent-guide-body">${body}</div>
+    </details>`;
   }
 
   private doneView(d: Drill) {
@@ -609,6 +645,7 @@ export class UI {
         <p>${why}${next}</p>
       </div>
       <div class="task answer"><h3>One way to do it</h3>${md(d.answer)}</div>
+      ${this.agentGuideView(d, true)}
       <div class="actions">
         ${nextDrill ? `<button class="primary" data-act="start" data-id="${nextDrill.id}">Next: ${esc(nextDrill.title)}</button>` : ""}
         <button data-act="start" data-id="${d.id}">Try again</button>

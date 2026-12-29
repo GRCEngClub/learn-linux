@@ -34,6 +34,11 @@ steps:
 warnings:
   - check: test -f /srv/payroll/bank-details.csv
     text: A payroll file is missing. Fix permissions; never delete evidence or data.
+agent:                         # optional: on-the-job AI agent prompt and verification checklist
+  prompt: |
+    Read-only audit prompt adaptable to production hosts...
+  verify:
+    - Concrete check to catch common agent mistakes.
 ---
 What the learner reads: the control, the situation, the goal. Use `backticks` for names.
 
@@ -60,6 +65,12 @@ a dotted underline. Hover, focus or tap it to read the definition. Escape dismis
 and their shared explanation in `src/glossary.ts`. Keep commands and operators in `shell` so ordinary
 prose like “find the file” stays plain. A definition should explain the term without revealing a
 solution. Neither walkthroughs nor tooltips count as hints.
+
+An optional `agent` block (`prompt` and `verify` list) adds an **On the job: prompting & verifying an
+AI agent** panel with a copyable prompt and verification checklist. During an active drill it stays
+collapsed so the learner works by hand first; after finishing the drill it opens alongside the worked
+answer. Keep the prompt adaptable to real hosts (`<host>:443`, `<site>.conf`) rather than leaking the
+drill’s exact solution.
 
 ## Who runs what
 
