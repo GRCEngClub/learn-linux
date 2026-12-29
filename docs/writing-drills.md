@@ -11,7 +11,7 @@ reference drill is `drills/permissions/pm-world-writable.md`.
 id: pm-world-writable          # unique; prefix matches the lesson
 type: task                     # task | recall
 lesson: permissions            # evidence | accounts | permissions | ssh | logs | packages |
-                               # integrity | tls | encryption | mounts | scheduling
+                               # integrity | tls | encryption | pqc | mounts | scheduling
 controls: [AC-3, CM-6, CIS 3.3, CSF PR.AA-05]
 level: beginner                # beginner | practitioner
 target_seconds: 300            # the pass time (default 300)

@@ -35,6 +35,7 @@ export const LESSONS = {
   integrity: { title: "File integrity", blurb: "checksum baselines and backup restore tests" },
   tls: { title: "TLS certificates", blurb: "openssl, expiry, key sizes" },
   encryption: { title: "Encryption", blurb: "cryptography settings and data at rest" },
+  pqc: { title: "Post-quantum cryptography (PQC)", blurb: "service inventories, hybrid TLS and ML-DSA signatures" },
   mounts: { title: "Mount options", blurb: "noexec, nodev, nosuid" },
   scheduling: { title: "Scheduled jobs", blurb: "cron" },
 } as const;
