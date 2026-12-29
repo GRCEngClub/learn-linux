@@ -185,8 +185,8 @@ warnings:
 agent:
   prompt: |
     Enable hybrid TLS 1.3 key exchange on `<host>` (`/etc/nginx/conf.d/<site>.conf`) without breaking legacy clients or touching certificates/private keys.
-    1. Confirm supported hybrid group names from `openssl list -tls-groups -tls1_3` and choose a `<hybrid>:<classical>` pair (e.g., `SecP384r1MLKEM1024:secp384r1` or `X25519MLKEM768:X25519`).
-    2. Capture a live baseline probe offering that exact pair (`openssl s_client -connect <host>:443 -tls1_3 -brief -groups <hybrid>:<classical> -verify_hostname <host> -verify_return_error </dev/null 2>&1`) and save it to `~/evidence/tls-before.txt`.
+    1. Inspect `/etc/nginx/conf.d/<site>.conf` to read the host’s current classical curve (`<classical>`, e.g., `secp384r1` or `X25519`), then choose a matching supported hybrid group (`<hybrid>`, e.g., `SecP384r1MLKEM1024` or `X25519MLKEM768`) from `openssl list -tls-groups -tls1_3`.
+    2. Capture a live baseline probe offering that exact `<hybrid>:<classical>` pair (`openssl s_client -connect <host>:443 -tls1_3 -brief -groups <hybrid>:<classical> -verify_hostname <host> -verify_return_error </dev/null 2>&1`) and save it to `~/evidence/tls-before.txt`.
     3. Update `ssl_ecdh_curve <hybrid>:<classical>;` in `/etc/nginx/conf.d/<site>.conf`, validate with `sudo nginx -t`, and reload gracefully with `sudo nginx -s reload`.
     4. Probe `<host>:443` twice: first with the exact same `-groups <hybrid>:<classical>` command (save to `~/evidence/tls-after.txt`), then with `-groups <classical>` alone to prove legacy fallback still connects.
     5. Show `diff -u ~/evidence/tls-before.txt ~/evidence/tls-after.txt` and state explicitly what stayed classical.
