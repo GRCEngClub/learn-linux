@@ -32,15 +32,24 @@ cleanup: |
   rm -rf /srv/pqc-inventory /root/pqc-inventory
   rm -f /home/user/evidence/pqc-{capabilities.txt,inventory.csv,priority.txt}
 steps:
-  - text: Save `openssl version` followed by the full TLS 1.3 group list from `openssl list` to `~/evidence/pqc-capabilities.txt`. Look for groups containing `MLKEM`.
+  - text: Save the OpenSSL version and complete TLS 1.3 group list, in that order, to `~/evidence/pqc-capabilities.txt`.
+    walkthrough:
+      - Run `openssl version`. Record the build so another reviewer knows which software produced your list.
+      - Run `openssl list -tls-groups -tls1_3`. This lists the groups available for TLS 1.3, separated by colons. A curve paired with `MLKEM` means this build supports that hybrid group. The service and client still have to negotiate it.
+      - Read the saved file with `cat ~/evidence/pqc-capabilities.txt`. Keep the version on the first line and the entire list below it, including the classical groups.
     check: diff -q /root/pqc-inventory/capabilities /home/user/evidence/pqc-capabilities.txt
     hints:
-      - Start with the tools available on the review machine. The session export will tell you what each service used.
-      - "`openssl list -help` describes the options for listing groups and selecting a TLS version."
+      - A second `>` to the same file overwrites the first command’s output.
+      - Use braces to group the two commands and redirect their combined output once.
       - "{ openssl version; openssl list -tls-groups -tls1_3; } > FILE"
     answer: |
       { openssl version; openssl list -tls-groups -tls1_3; } > ~/evidence/pqc-capabilities.txt
-  - text: Match the two exports by service name. Save all five rows as `service,owner,group,signature` in `~/evidence/pqc-inventory.csv` with no header.
+  - text: Match all five services to their sessions. Save `service,owner,group,signature` in `~/evidence/pqc-inventory.csv` without a header.
+    walkthrough:
+      - Run `cd /srv/pqc-inventory` and `cat services.csv`. Read the header. Each row gives the service, owner, exposure, criticality and retention period.
+      - Run `cat sessions.csv`. The cipher protects the traffic. The group establishes the keys. The signature authenticates the handshake. Compare the group column even when the AES cipher is identical.
+      - Follow one service across both files with `grep '^portal,' services.csv sessions.csv`. Pair its owner from the first file with fields 3 and 4 from the second. Match by name throughout because the rows change order.
+      - Read back the CSV. Check for one row per service and compare the portal row with your two source lines.
     check: |
       expected=$(cat <<'DATA'
       archive,Records,X25519,rsa_pss_rsae_sha384
@@ -59,7 +68,11 @@ steps:
     answer: |
       cd /srv/pqc-inventory
       awk -F, -v OFS=, 'NR==FNR {owner[$1]=$2; next} FNR>1 {print $1,owner[$1],$3,$4}' services.csv sessions.csv > ~/evidence/pqc-inventory.csv
-  - text: Apply the migration rule to the observed groups. Save the selected service names to `~/evidence/pqc-priority.txt`, one per line.
+  - text: Apply the migration rule. Save priority service names to `~/evidence/pqc-priority.txt`, one per line.
+    walkthrough:
+      - Compare `cat ~/evidence/pqc-inventory.csv` with `cat /srv/pqc-inventory/services.csv`. In this sample, `X25519` and `secp384r1` use classical key exchange. Set aside the hybrid session even though its signature is still classical.
+      - For each classical session, check exposure, criticality and retention. Include it if **any** condition holds. Long retention matters because someone could record encrypted traffic now and try to read it years later.
+      - Read back the list. For each name, point to its observed group and a qualifying risk factor. One session tells you what that client negotiated. Other clients may negotiate differently.
     check: |
       actual=$(sed '/^$/d' /home/user/evidence/pqc-priority.txt | sort -u)
       test "$actual" = "$(printf '%s\n' archive payroll portal)" || { echo "Check all three risk factors and exclude sessions that already used hybrid key exchange."; exit 1; }
@@ -76,9 +89,9 @@ warnings:
   - check: cd /srv/pqc-inventory && sha256sum -c /root/pqc-inventory/inputs.sha256
     text: One of the source exports changed. Preserve both files and save your findings under `~/evidence/`.
 ---
-The migration team collected one TLS 1.3 session per service. In `/srv/pqc-inventory/`, `services.csv` lists owners and risk factors. `sessions.csv` records the cipher, key exchange group and signature used in each session. The same AES cipher appears in every row.
+The migration team captured one TLS 1.3 session per service. Use those records to decide which owners to contact first.
 
-**Migration rule.** Prioritize services that used classical key exchange and either face the internet, are critical, or hold data for at least seven years. In these sessions, `X25519` and `secp384r1` are classical. The hybrid group combines P-384 with ML-KEM. Review signatures separately.
+**Migration rule.** Prioritize classical key exchange on services that face the internet, are critical, or retain data for at least seven years. Track signature upgrades separately.
 
 <!-- answer -->
 ```sh
@@ -90,4 +103,4 @@ awk -F, 'NR==FNR {group[$1]=$3; next}
   sessions.csv services.csv > ~/evidence/pqc-priority.txt
 ```
 
-The archive holds long-lived data, payroll is critical and the portal faces the internet. The updates service already negotiated hybrid key exchange in this sample. Its ECDSA signature still needs review. A single observed session cannot establish what every client negotiates.
+Records retains data for ten years, payroll is critical and the portal faces the internet. The updates service already negotiated hybrid key exchange in this sample. Its ECDSA signature still needs review. A single observed session cannot establish what every client negotiates.

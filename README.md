@@ -40,7 +40,7 @@ npm install
 npm run fetch-disk  # once: prepares both pinned practice disks and system images
 npm run dev         # the app at http://localhost:5173
 npm run validate    # test every drill on both distributions
-npm run check       # type-check
+npm run check       # type-check and test lesson guidance
 npm run build       # static site in dist/, ready for GitHub Pages
 ```
 

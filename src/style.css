@@ -236,6 +236,20 @@ body[data-view="home"] main { max-width: 1040px; margin: 0 auto; width: 100%; pa
 .task.answer { background: var(--grc-gray); border: 1px solid var(--grc-gray-light); border-radius: 12px; padding: 16px 20px; }
 .task.answer h3 { margin-bottom: 8px; }
 
+/* Inline definitions share the surrounding text's font, wrapping and selection. */
+.glossary-term {
+  cursor: help; text-decoration: underline dotted var(--fg-2);
+  text-underline-offset: 0.22em; text-decoration-skip-ink: none;
+}
+.glossary-term.explaining { color: var(--fg-1); text-decoration-color: var(--grc-orange-light); }
+.glossary-term:focus-visible { outline: 2px solid var(--grc-orange-light); outline-offset: 2px; border-radius: 2px; }
+.definition {
+  position: fixed; z-index: 4; width: 19rem;
+  padding: 10px 12px; border-radius: 8px; background: var(--grc-gray);
+  border: 1px solid var(--border-hover); box-shadow: var(--shadow-menu);
+  color: var(--fg-1); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; overflow-y: auto;
+}
+
 /* steps: the path/checklist row recipe */
 .steps { list-style: none; padding: 0; margin: 0 0 16px; border-bottom: 1px solid var(--grc-gray-light); }
 .step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--grc-gray-light); }
@@ -250,7 +264,13 @@ body[data-view="home"] main { max-width: 1040px; margin: 0 auto; width: 100%; pa
 .step-text { color: var(--fg-2); overflow-wrap: anywhere; }
 .task, .hint, .warning, .callout-text { overflow-wrap: anywhere; }
 main { overscroll-behavior: contain; }
-.step-position { color: var(--grc-orange-light); font: 500 12px/20px var(--font-mono); margin-bottom: 4px; }
+.step-position { color: var(--grc-orange-light); font: 500 12px/20px var(--font-mono); margin-bottom: 4px; scroll-margin-top: 20px; }
+.walkthrough { margin: 12px 0 0; padding-left: 20px; font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+.walkthrough > li::marker { color: var(--fg-2); font: 500 12px var(--font-mono); }
+.walkthrough > li + li { margin-top: 10px; }
+.walkthrough p { margin: 0; }
+.walkthrough code, .walkthrough pre { hyphens: none; }
+.walkthrough pre.code { text-wrap-style: auto; }
 .step-help { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 10px; }
 .step-solution { min-width: 0; }
 .step-solution[open] { flex-basis: 100%; }
