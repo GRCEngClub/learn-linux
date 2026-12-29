@@ -65,8 +65,8 @@ see "A new tool for drills" in `docs/writing-drills.md` for the baking and publi
 | Scheduled jobs (cron) | CM-7, SI-4 |
 
 The [PQC lesson](drills/pqc/) follows the NSA advisory [Immediate Actions to Push Toward Post-Quantum](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/NSA-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
-Inventory TLS services, prove a [hybrid TLS 1.3 key exchange](https://www.rfc-editor.org/rfc/rfc10024.html)
-on loopback, and verify an update with an [ML-DSA signature](https://csrc.nist.gov/pubs/fips/204/final).
+Probe live `nginx` TLS 1.3 services to prioritize migrations, enable and prove a [hybrid TLS 1.3 key exchange](https://www.rfc-editor.org/rfc/rfc10024.html)
+with classical fallback, and verify a signed update with [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) while auditing PEM keys on disk.
 All three drills run offline. Their migration priorities are lab policy. A passing result makes no
 claim of CNSA 2.0 compliance.
 

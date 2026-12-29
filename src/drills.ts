@@ -64,6 +64,7 @@ export interface Drill {
   targetSeconds: number;
   checkTimeout: number;
   setup?: string;
+  resume?: string;
   cleanup?: string;
   steps: Step[];
   warnings: { check: string; text: string }[];
@@ -118,6 +119,7 @@ export function parseDrill(source: string, file: string, distro?: Distro): Drill
     targetSeconds: Number(fm.target_seconds ?? 300),
     checkTimeout: Number(fm.check_timeout ?? 10),
     setup: fm.setup,
+    resume: fm.resume,
     cleanup: fm.cleanup,
     steps,
     warnings: (fm.warnings ?? []).map((w: any) => ({ check: String(w.check), text: String(w.text) })),

@@ -154,19 +154,23 @@ try {
   await engine.resumeAfterRestart();
   // If the practice disk was just seeded (e.g. after "Reset the Linux machine", "Start fresh", or a
   // disk version bump), restore the active drill's scenario files in place without losing progress.
+  const activeProgress = await read(store);
+  const activeDrill = activeProgress.phase === "running" ? engine.drill(activeProgress.drillId) : undefined;
   if (seeded) {
-    const p = await read(store);
-    const drill = p.phase === "running" ? engine.drill(p.drillId) : undefined;
-    if (drill?.setup) {
+    if (activeDrill?.setup) {
       bootMsg.textContent = "Setting up the machine…";
-      const setup = await target.runScript(drill.setup, 120);
+      const setup = await target.runScript(activeDrill.setup, 120);
       await vm.sync().catch(() => {});
       await update(store, (q) => {
-        if (q.phase === "running" && q.drillId === drill.id) {
+        if (q.phase === "running" && q.drillId === activeDrill.id) {
           q.error = setup.ok ? null : `Setup failed: ${setup.output.split("\n").pop()}`;
         }
       });
     }
+  } else if (activeDrill?.resume) {
+    // Reopen any background services (such as nginx) after a tab reload without overwriting edits.
+    bootMsg.textContent = "Restarting drill services…";
+    await target.runScript(activeDrill.resume, 30);
   }
   ui = new UI(engine, vm);
   await ui.run();

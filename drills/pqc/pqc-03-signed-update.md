@@ -4,16 +4,18 @@ type: task
 lesson: pqc
 controls: [SI-7(15), RA-7, CSF ID.RA-09, CSF ID.RA-06]
 level: practitioner
-title: Verify an ML-DSA update and record migration gaps
+title: Verify an ML-DSA update and audit classical keys
 target_seconds: 600
 setup: |
-  install -d -m 755 /srv/pqc-update/trusted
+  install -d -m 755 /srv/pqc-update/trusted /srv/pqc-update/recovery /etc/ssl/pqc
   install -d -m 700 -o user /srv/pqc-update/staged
   install -d -m 700 /root/pqc-update
   cd /srv/pqc-update
   # Each attempt has a fresh vendor key and two different simulated firmware images.
   key=/root/pqc-update/vendor.key
-  trap 'rm -f "$key"' EXIT
+  rec_key=/root/pqc-update/recovery.key
+  portal_key=/root/pqc-update/portal.key
+  trap 'rm -f "$key" "$rec_key" "$portal_key"' EXIT
   openssl genpkey -algorithm ML-DSA-87 -out "$key"
   openssl pkey -in "$key" -pubout -out trusted/vendor.pem
   openssl rand -out mirror-a.bin 4096
@@ -24,17 +26,22 @@ setup: |
   for f in mirror-*.bin; do
     if [[ $f == "$signed" ]]; then echo "$f verified"; else echo "$f rejected"; fi
   done > /root/pqc-update/results
+  # Real host certificate and legacy verifier key for Checkpoint 3's on-disk crypto audit.
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -noenc \
+    -subj /CN=portal.example.org -addext subjectAltName=DNS:portal.example.org \
+    -days 365 -keyout "$portal_key" -out /etc/ssl/pqc/portal.pem 2>/dev/null
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$rec_key" 2>/dev/null
+  openssl pkey -in "$rec_key" -pubout -out recovery/verifier.pem 2>/dev/null
+  chmod 644 /etc/ssl/pqc/portal.pem recovery/verifier.pem trusted/vendor.pem trusted/firmware.sig mirror-*.bin
   cat > rollout.csv <<'DATA'
-  component,owner,algorithm,upgrade
-  portal-key-exchange,Web,SecP384r1MLKEM1024,ready
-  portal-certificate,Identity,ECDSA-P384,ready
-  firmware-signing,Release,ML-DSA-87,ready
-  recovery-verifier,Devices,RSA-3072,blocked
-  backup-encryption,Storage,AES-256-GCM,ready
+  component,owner,artifact,upgrade
+  portal-certificate,Identity,/etc/ssl/pqc/portal.pem,ready
+  firmware-signing,Release,/srv/pqc-update/trusted/vendor.pem,ready
+  recovery-verifier,Devices,/srv/pqc-update/recovery/verifier.pem,blocked
   DATA
-  sha256sum trusted/vendor.pem trusted/firmware.sig mirror-*.bin rollout.csv > /root/pqc-update/inputs.sha256
+  sha256sum trusted/vendor.pem trusted/firmware.sig mirror-*.bin recovery/verifier.pem /etc/ssl/pqc/portal.pem rollout.csv > /root/pqc-update/inputs.sha256
 cleanup: |
-  rm -rf /srv/pqc-update /root/pqc-update
+  rm -rf /srv/pqc-update /root/pqc-update /etc/ssl/pqc
   rm -f /home/user/evidence/pqc-{signatures,gaps}.txt
 steps:
   - text: Verify both images. Write one line per file as `filename verified` or `filename rejected` in `~/evidence/pqc-signatures.txt`.
@@ -107,31 +114,69 @@ steps:
       cd /srv/pqc-update
       cp "$(awk '$2=="verified" {print $1}' ~/evidence/pqc-signatures.txt)" staged/firmware.bin
       openssl pkeyutl -verify -pubin -inkey trusted/vendor.pem -rawin -in staged/firmware.bin -sigfile trusted/firmware.sig
-  - text: Record remaining classical signature dependencies in `~/evidence/pqc-gaps.txt`. Use `component owner algorithm action` with spaces, one row per gap.
+  - text: Inspect the real key and certificate files listed in `/srv/pqc-update/rollout.csv`. Record remaining classical signature dependencies in `~/evidence/pqc-gaps.txt` as `component owner algorithm action`.
     walkthrough:
+      - |
+        **Inspect the real PEM files on disk.** Run `cat /srv/pqc-update/rollout.csv`. The tracker gives each component’s owner, file path and upgrade status—not its algorithm. Inspect the actual files with `openssl x509` and `openssl pkey` instead of trusting a spreadsheet:
+        ```sh
+        openssl x509 -in /etc/ssl/pqc/portal.pem -noout -text | \
+          grep -E 'Public Key Algorithm|ASN1 OID'
+        openssl pkey -pubin -in /srv/pqc-update/recovery/verifier.pem \
+          -text_pub -noout | sed -n '1p'
+        ```
       - >-
-        **Read the migration tracker.** Run `cat /srv/pqc-update/rollout.csv`. Each row comes from the engineering teams’ rollout register: component, owning team, current algorithm and whether the vendor or platform is `ready` or `blocked`. Verifying one firmware release only proved the `firmware-signing` path.
+        **Separate classical keys from post-quantum ones.** `/etc/ssl/pqc/portal.pem` uses an elliptic-curve key on `secp384r1` (`ECDSA-P384`). `/srv/pqc-update/recovery/verifier.pem` is a `3072 bit` RSA public key (`RSA-3072`). `/srv/pqc-update/trusted/vendor.pem` is already `ML-DSA-87`, so exclude it. You can also check host SSH key exchange with `sudo sshd -T | grep '^kexalgorithms '`—OpenSSH 10 already includes `mlkem768x25519-sha256`.
       - >-
-        **Separate signature gaps from other cryptography.** Identify components still using classical signature algorithms (`ECDSA` or `RSA`). `ML-DSA-87` already covers post-quantum signatures. The hybrid group establishes session keys and AES protects stored backups. Neither belongs in a list of signature gaps.
-      - >-
-        **Map readiness to action and verify.** Keep the first three fields of each qualifying row, replacing `ready` with `migrate` and `blocked` with `isolate`. Read back `~/evidence/pqc-gaps.txt` and check each action against `rollout.csv`.
+        **Map readiness to action and verify.** Write one line per classical signature gap to `~/evidence/pqc-gaps.txt` as `component owner algorithm action`, replacing `ready` with `migrate` and `blocked` with `isolate`. Read back `~/evidence/pqc-gaps.txt` and check each line against the inspected files and `rollout.csv`.
     check: |
       actual=$(awk 'NF {$1=$1; print}' /home/user/evidence/pqc-gaps.txt | sort -u)
       expected=$(printf '%s\n' 'portal-certificate Identity ECDSA-P384 migrate' 'recovery-verifier Devices RSA-3072 isolate')
-      test "$actual" = "$expected" || { echo "Review the certificate and recovery path. Check the owner and upgrade status for each classical signature."; exit 1; }
+      test "$actual" = "$expected" || { echo "Inspect each PEM file in rollout.csv with openssl x509 or openssl pkey, then map ready->migrate and blocked->isolate."; exit 1; }
     hints:
-      - A verified firmware image covers one signing path. The portal certificate and the recovery verifier have their own dependencies.
-      - "Filter the algorithm column for ECDSA or RSA. AES protects stored data and the hybrid group establishes session keys."
-      - "awk -F, 'CONDITION {print $1,$2,$3,($4==\"ready\" ? \"migrate\" : \"isolate\")}' rollout.csv"
+      - "Use `head -n 1 FILE` to see whether a PEM file is a `CERTIFICATE` (`openssl x509`) or `PUBLIC KEY` (`openssl pkey -pubin`)."
+      - "Record `ECDSA-P384` for the `secp384r1` portal certificate (`ready` -> `migrate`) and `RSA-3072` for the 3072-bit recovery verifier (`blocked` -> `isolate`)."
+      - |
+        while IFS=, read -r comp owner path status; do
+          if [[ $comp == component ]]; then continue; fi
+          if grep -q 'BEGIN CERTIFICATE' "$path"; then
+            info=$(openssl x509 -in "$path" -noout -text)
+          else
+            info=$(openssl pkey -pubin -in "$path" -text_pub -noout)
+          fi
+          alg=""
+          if grep -q 'ASN1 OID: secp384r1' <<<"$info"; then alg=ECDSA-P384
+          elif grep -q 'Public-Key: (3072 bit)' <<<"$info"; then alg=RSA-3072
+          fi
+          if [[ -n $alg ]]; then
+            action=isolate; if [[ $status == ready ]]; then action=migrate; fi
+            echo "$comp $owner $alg $action"
+          fi
+        done < /srv/pqc-update/rollout.csv > FILE
     answer: |
-      awk -F, '$3 ~ /^(ECDSA|RSA)-/ {print $1,$2,$3,($4=="ready" ? "migrate" : "isolate")}' /srv/pqc-update/rollout.csv > ~/evidence/pqc-gaps.txt
+      while IFS=, read -r comp owner path status; do
+        if [[ $comp == component ]]; then continue; fi
+        if grep -q 'BEGIN CERTIFICATE' "$path"; then
+          info=$(openssl x509 -in "$path" -noout -text)
+        else
+          info=$(openssl pkey -pubin -in "$path" -text_pub -noout)
+        fi
+        alg=""
+        if grep -q 'ASN1 OID: secp384r1' <<<"$info"; then alg=ECDSA-P384
+        elif grep -q 'Public-Key: (3072 bit)' <<<"$info"; then alg=RSA-3072
+        fi
+        if [[ -n $alg ]]; then
+          action=isolate
+          if [[ $status == ready ]]; then action=migrate; fi
+          echo "$comp $owner $alg $action"
+        fi
+      done < /srv/pqc-update/rollout.csv > ~/evidence/pqc-gaps.txt
 warnings:
   - check: cd /srv/pqc-update && sha256sum -c --quiet /root/pqc-update/inputs.sha256
-    text: A source image, trusted file or rollout record changed. Preserve the originals, including the rejected image.
+    text: A source image, trusted file, certificate, verifier key or rollout record changed. Preserve the originals, including the rejected image.
 ---
-Two mirrors delivered different firmware for the same device. Through a separate trusted channel, the release team supplied an ML-DSA-87 public key and a detached signature under `/srv/pqc-update/trusted/`. The program team also placed their migration readiness tracker in `/srv/pqc-update/rollout.csv`, combining each owner’s current algorithm and upgrade status across all five crypto surfaces.
+Two mirrors delivered different firmware for the same device. Through a separate trusted channel, the release team supplied an ML-DSA-87 public key and a detached signature under `/srv/pqc-update/trusted/`. The migration tracker in `/srv/pqc-update/rollout.csv` points to the key and certificate files on this server without assuming their algorithms.
 
-Find the authentic copy, stage and re-verify it, then record which other components still rely on classical signatures.
+Find the authentic firmware copy, stage and re-verify it, then inspect the PEM files on disk to record which components still rely on classical signatures.
 
 <!-- answer -->
 ```sh
@@ -153,7 +198,23 @@ if [ "$(grep -c ' verified$' "$report")" -eq 1 ] && [ "$(grep -c ' rejected$' "$
   cp "$(awk '$2=="verified" {print $1}' "$report")" staged/firmware.bin &&
     openssl pkeyutl -verify -pubin -inkey trusted/vendor.pem -rawin -in staged/firmware.bin -sigfile trusted/firmware.sig
 fi
-awk -F, '$3 ~ /^(ECDSA|RSA)-/ {print $1,$2,$3,($4=="ready" ? "migrate" : "isolate")}' rollout.csv > ~/evidence/pqc-gaps.txt
+while IFS=, read -r comp owner path status; do
+  if [[ $comp == component ]]; then continue; fi
+  if grep -q 'BEGIN CERTIFICATE' "$path"; then
+    info=$(openssl x509 -in "$path" -noout -text)
+  else
+    info=$(openssl pkey -pubin -in "$path" -text_pub -noout)
+  fi
+  alg=""
+  if grep -q 'ASN1 OID: secp384r1' <<<"$info"; then alg=ECDSA-P384
+  elif grep -q 'Public-Key: (3072 bit)' <<<"$info"; then alg=RSA-3072
+  fi
+  if [[ -n $alg ]]; then
+    action=isolate
+    if [[ $status == ready ]]; then action=migrate; fi
+    echo "$comp $owner $alg $action"
+  fi
+done < /srv/pqc-update/rollout.csv > ~/evidence/pqc-gaps.txt
 ```
 
-Verification ties the exact staged bytes to the trusted signing key. The Identity team still needs to migrate the portal certificate. The Devices team should isolate the legacy recovery verifier and track its replacement.
+Verification ties the exact staged bytes to the trusted signing key. Inspecting the PEM files on disk confirms the Identity team still needs to migrate the portal certificate and the Devices team should isolate the legacy RSA-3072 recovery verifier.

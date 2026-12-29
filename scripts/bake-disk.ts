@@ -19,6 +19,7 @@ const { image: IMG, template } = diskTargets[target];
 const ALPINE_PACKAGES = [
   "bash", "coreutils", "findutils", "grep", "util-linux", "iproute2", "nano", "less",
   "openssl", "openssh", "e2fsprogs", "acl", "shadow", "sudo", "logrotate",
+  "nginx", "ca-certificates",
   // Keep the offline man pages referenced by drill hints.
   "mandoc", "findutils-doc", "util-linux-doc", "openssh-doc",
 ];
@@ -50,11 +51,25 @@ if (target === "alpine") {
   // Debian slim strips manual pages. Restore only the four referenced by drill hints.
   await sh("printf '%s\\n' 'path-include /usr/share/man/man1/find.1.gz' 'path-include /usr/share/man/man8/mount.8.gz' 'path-include /usr/share/man/man8/sshd.8.gz' 'path-include /usr/share/man/man5/sshd_config.5.gz' > /etc/dpkg/dpkg.cfg.d/zz-drill-manpages");
   // Keep downloaded indexes and packages off the persistent template.
+  await sh("printf '#!/bin/sh\\nexit 101\\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin/policy-rc.d");
   await sh("mkdir -p /tmp/apt/lists/partial /tmp/apt/archives/partial");
   const apt = "DEBIAN_FRONTEND=noninteractive apt-get -o Dir::State::lists=/tmp/apt/lists -o Dir::Cache::archives=/tmp/apt/archives -o Dir::Cache::srcpkgcache= -o Dir::Cache::pkgcache= -o Acquire::Retries=2";
-  await sh(`${apt} update --error-on=any && ${apt} install -y --no-install-recommends --reinstall findutils mount openssh-server nano less cron logrotate acl man-db rsync`);
+  await sh(`${apt} update --error-on=any && ${apt} install -y --no-install-recommends --reinstall findutils mount openssh-server nano less cron logrotate acl man-db rsync nginx ca-certificates`);
+  await sh("rm -f /usr/sbin/policy-rc.d");
   await sh("for page in find mount sshd sshd_config; do man -w \"$page\" || exit 1; done");
 }
+// Standardize nginx on both distributions so drills use /etc/nginx/conf.d/*.conf directly.
+await sh("rm -f /etc/nginx/sites-enabled/default /etc/nginx/http.d/default.conf /etc/nginx/conf.d/*.conf && install -d -m 755 /etc/nginx/conf.d /run/nginx /var/log/nginx /usr/local/share/ca-certificates");
+await sh(`cat > /etc/nginx/nginx.conf <<'EOF'
+pid /run/nginx/nginx.pid;
+error_log /var/log/nginx/error.log warn;
+events { worker_connections 64; }
+http {
+  access_log off;
+  include /etc/nginx/conf.d/*.conf;
+}
+EOF`);
+await sh("nginx -t");
 const adminGroup = target === "alpine" ? "wheel" : "sudo";
 await sh(`echo '%${adminGroup} ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/${adminGroup} && chmod 440 /etc/sudoers.d/${adminGroup} && visudo -c -q`);
 // The learner works in bash, with an evidence folder for drill output.
