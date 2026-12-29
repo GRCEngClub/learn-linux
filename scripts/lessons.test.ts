@@ -13,6 +13,8 @@ test("shell syntax is case sensitive and matched as complete expressions", () =>
     ["awk -F,", "OFS=,", "NR==FNR", "FNR>1", "|", "tee"]);
   assert.deepEqual(names("2>&1 | grep VALUE > FILE"), ["2>&1", "|", "grep", ">"]);
   assert.deepEqual(names("foo.tar.gz /srv/backup.tar /root/filename $find $1>=7 || x >> log"), []);
+  assert.deepEqual(names("openssl list -help 2>&1 | grep -i group"), ["openssl list", "-help", "2>&1", "|", "grep"]);
+  assert.deepEqual(names("diff --help"), []);
   assert.deepEqual([...proseTerms("Use the list to find, sort and cut records.")], []);
   assert.deepEqual([...proseTerms("FIPS mode and extended test mode")].map(m => m.name),
     ["FIPS mode", "extended test mode"]);
@@ -48,8 +50,24 @@ test("the TLS walkthrough shows the actual lab server and client commands", () =
   const tls = parseDrills(files).find(d => d.id === "pqc-02-hybrid-tls")!;
   const examples = tls.steps[0].walkthrough!.filter(part => part.includes("```sh")).map(answerScript);
   for (const command of ["openssl s_server", "openssl s_client"]) {
-    const snippet = examples.find(text => text.includes(command));
-    assert.ok(snippet && tls.setup?.includes(snippet.trim()), command);
+    assert.ok(examples.some(text => text.includes(command) && tls.setup?.includes(text.trim())), command);
+  }
+});
+
+test("PQC inventory generates real OpenSSL TLS probes instead of a prebuilt sessions CSV", () => {
+  const inv = parseDrills(files).find(d => d.id === "pqc-01-inventory")!;
+  assert.ok(inv.setup?.includes("openssl s_server"), "setup should run local OpenSSL servers");
+  assert.ok(inv.setup?.includes("openssl s_client"), "setup should capture real s_client output");
+  assert.ok(inv.setup?.includes("probes/$svc.txt"), "setup should save per-service probe captures");
+  assert.ok(!inv.setup?.includes("sessions.csv"), "setup should not fabricate a prebuilt sessions.csv");
+});
+
+test("PQC walkthroughs teach OpenSSL command discovery with stderr redirection", () => {
+  const pqc = parseDrills(files).filter(d => d.lesson === "pqc");
+  assert.equal(pqc.length, 3);
+  for (const d of pqc) {
+    const walkthrough = d.steps.flatMap(s => s.walkthrough ?? []).join("\n");
+    assert.match(walkthrough, /openssl \S+ -help 2>&1/, d.id);
   }
 });
 
