@@ -39,29 +39,33 @@ cleanup: |
 steps:
   - text: Verify both images. Write one line per file as `filename verified` or `filename rejected` in `~/evidence/pqc-signatures.txt`.
     walkthrough:
+      - >-
+        **Inspect the artifacts first.** Run `cd /srv/pqc-update`, `ls -la`, `ls -la trusted/`, and `head -n 3 trusted/vendor.pem`. Seeing `-----BEGIN PUBLIC KEY-----` confirms `vendor.pem` is a PEM-encoded public key. Both mirror files are 4096 bytes, so size cannot distinguish them.
       - |
-        **Identify the key.** Run `cd /srv/pqc-update`. Check the first line for `ML-DSA-87 Public-Key`. The release team supplied this key separately. The algorithm name alone cannot establish who owns it.
+        **Discover the OpenSSL tools and flags.** Run `openssl help 2>&1` to find the key and signature commands (`list`, `pkey`, `pkeyutl`). Check that this OpenSSL build supports ML-DSA, then look up the exact options instead of memorizing them:
+        ```sh
+        openssl list -signature-algorithms | grep -i ml-dsa
+        openssl pkey -help 2>&1 | grep -E '^ -(in|pubin|text_pub|noout)\b'
+        openssl pkeyutl -help 2>&1 | grep -E '^ -(verify|pubin|inkey|rawin|in|sigfile)\b'
+        ```
+        Notice `-rawin`: ML-DSA computes its own message digest internally per FIPS 204, which is why you verify raw file bytes with `openssl pkeyutl -verify -rawin` instead of `openssl dgst`.
+      - |
+        **Identify the key and verify `mirror-a.bin`.** Check line 1 of `vendor.pem` for `ML-DSA-87 Public-Key` (the algorithm name never proves who owns the key; the separate trusted release channel does). Then verify `mirror-a.bin` and immediately print its exit status:
         ```sh
         openssl pkey -pubin -in trusted/vendor.pem -text_pub -noout | sed -n '1p'
-        ```
-      - |
-        **Verify the first image.** `-verify` checks a signature. `-pubin` and `-inkey` select the trusted public key. `-rawin` passes the original image bytes as the message. `-sigfile` points to the detached signature.
-        ```sh
         openssl pkeyutl -verify -pubin -inkey trusted/vendor.pem \
           -rawin -in mirror-a.bin -sigfile trusted/firmware.sig
         echo $?
         ```
       - >-
-        **Read the result.** Run `echo $?` immediately after OpenSSL to see its exit status. `Signature Verified Successfully` with zero means the signature matches these bytes. `Signature Verification Failure` with a nonzero status means reject this image. If OpenSSL cannot open a file or read the key, fix that error and retry.
-      - >-
-        **Repeat for `mirror-b.bin`.** Change only the file after `-in`. Keep the public key and signature fixed. Record both results. Expect exactly one match, which may change on a new attempt.
+        **Read the result and repeat for `mirror-b.bin`.** `Signature Verified Successfully` with exit status `0` means the signature matches those exact bytes (`verified`). `Signature Verification Failure` with a nonzero status means reject that image (`rejected`). If OpenSSL reports a missing file or unreadable key, fix that error and retry. Run the same verification on `mirror-b.bin` and record both results in `~/evidence/pqc-signatures.txt`. Expect one match, which can change on a new attempt.
     check: |
       cd /srv/pqc-update
       sha256sum -c --quiet /root/pqc-update/inputs.sha256
       actual=$(awk 'NF {$1=$1; print}' /home/user/evidence/pqc-signatures.txt | sort)
       test "$actual" = "$(cat /root/pqc-update/results)" || { echo "Check each mirror separately with the trusted public key and detached signature."; exit 1; }
     hints:
-      - The images are the same size. Use the result for each filename to build the report.
+      - The images are the same size. Use the verification outcome for each filename to build the report.
       - Loop over `mirror-*.bin` and use the OpenSSL command as the condition in an `if` statement. Keep its diagnostics separate from the two evidence lines.
       - "for f in mirror-*.bin; do if result=$(VERIFY_COMMAND); then echo \"$f verified\"; elif [ \"$result\" = 'Signature Verification Failure' ]; then echo \"$f rejected\"; fi; done > FILE"
     answer: |
@@ -80,9 +84,9 @@ steps:
   - text: Stage only the verified image as `/srv/pqc-update/staged/firmware.bin`. Preserve both originals. Do not run or install the firmware.
     walkthrough:
       - Run `cat ~/evidence/pqc-signatures.txt`. Require one `verified` and one `rejected` result. Stop if either is missing.
-      - In `/srv/pqc-update`, use `cp` to copy that file to `staged/firmware.bin`. Run `ls -la staged/` and check that it contains only the intended file.
+      - In `/srv/pqc-update`, use `cp` to copy that file to `staged/firmware.bin`. Run `ls -la staged/` to check that it contains only the intended file, and confirm the copy matches byte for byte with `cmp`.
       - |
-        **Verify the copy.** Check the bytes that would actually ship, using the same key and signature. Require a successful verification and exit status zero. This confirms integrity and authenticity relative to that key. It says nothing about confidentiality or whether the firmware is safe to run.
+        **Verify the copy.** Check the bytes that would actually ship, using the same key and signature. Require `Signature Verified Successfully` and exit status zero. This confirms integrity and authenticity relative to `vendor.pem`. It says nothing about confidentiality or whether the firmware is safe to run.
         ```sh
         openssl pkeyutl -verify -pubin -inkey trusted/vendor.pem \
           -rawin -in staged/firmware.bin -sigfile trusted/firmware.sig
@@ -105,9 +109,12 @@ steps:
       openssl pkeyutl -verify -pubin -inkey trusted/vendor.pem -rawin -in staged/firmware.bin -sigfile trusted/firmware.sig
   - text: Record remaining classical signature dependencies in `~/evidence/pqc-gaps.txt`. Use `component owner algorithm action` with spaces, one row per gap.
     walkthrough:
-      - Run `cat /srv/pqc-update/rollout.csv`. Follow each component to its owner, algorithm and upgrade status. Verifying one update only tested the firmware signing path.
-      - Identify signature dependencies that still use ECDSA or RSA. ML-DSA already covers post-quantum signatures. The hybrid group establishes session keys and AES protects stored data. Neither belongs in a list of signature gaps.
-      - Keep the first three fields of each qualifying row. For this rollout, replace `ready` with `migrate` and `blocked` with `isolate`. Read back your report and check each action against the source status.
+      - >-
+        **Read the migration tracker.** Run `cat /srv/pqc-update/rollout.csv`. Each row comes from the engineering teams’ rollout register: component, owning team, current algorithm and whether the vendor or platform is `ready` or `blocked`. Verifying one firmware release only proved the `firmware-signing` path.
+      - >-
+        **Separate signature gaps from other cryptography.** Identify components still using classical signature algorithms (`ECDSA` or `RSA`). `ML-DSA-87` already covers post-quantum signatures. The hybrid group establishes session keys and AES protects stored backups. Neither belongs in a list of signature gaps.
+      - >-
+        **Map readiness to action and verify.** Keep the first three fields of each qualifying row, replacing `ready` with `migrate` and `blocked` with `isolate`. Read back `~/evidence/pqc-gaps.txt` and check each action against `rollout.csv`.
     check: |
       actual=$(awk 'NF {$1=$1; print}' /home/user/evidence/pqc-gaps.txt | sort -u)
       expected=$(printf '%s\n' 'portal-certificate Identity ECDSA-P384 migrate' 'recovery-verifier Devices RSA-3072 isolate')
@@ -122,7 +129,9 @@ warnings:
   - check: cd /srv/pqc-update && sha256sum -c --quiet /root/pqc-update/inputs.sha256
     text: A source image, trusted file or rollout record changed. Preserve the originals, including the rejected image.
 ---
-Two mirrors delivered different firmware for the same device. The release team supplied an ML-DSA-87 public key and a detached signature through a separate trusted channel. Find the authentic copy, then identify which other components still rely on classical signatures.
+Two mirrors delivered different firmware for the same device. Through a separate trusted channel, the release team supplied an ML-DSA-87 public key and a detached signature under `/srv/pqc-update/trusted/`. The program team also placed their migration readiness tracker in `/srv/pqc-update/rollout.csv`, combining each owner’s current algorithm and upgrade status across all five crypto surfaces.
+
+Find the authentic copy, stage and re-verify it, then record which other components still rely on classical signatures.
 
 <!-- answer -->
 ```sh
