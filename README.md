@@ -3,7 +3,7 @@
 Learn Linux by collecting audit evidence: short, hands-on drills on a real Linux machine that runs in your
 browser tab. Built for the GRC Engineering Club.
 
-> **Status: experimental.** 17 drills across 11 lessons, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
+> **Status: experimental.** 20 drills across 12 lessons, each validated with its own answer. Expect things to change; open work is in [GitHub issues](https://github.com/GRCEngClub/learn-linux/issues).
 
 ## Who it is for
 
@@ -60,8 +60,15 @@ see "A new tool for drills" in `docs/writing-drills.md` for the baking and publi
 | File integrity and backup restore testing | SI-7, CP-9(1) |
 | TLS certificates | SC-8, SC-13, SC-17 |
 | Encryption | SC-28, SC-13 |
+| Post-quantum cryptography (PQC) | CM-8, SC-8, SC-13, SI-7(15), RA-7 |
 | Mount options | CM-6, CM-7 |
 | Scheduled jobs (cron) | CM-7, SI-4 |
+
+The [PQC lesson](drills/pqc/) follows the NSA advisory [Immediate Actions to Push Toward Post-Quantum](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/NSA-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
+Inventory TLS services, prove a [hybrid TLS 1.3 key exchange](https://www.rfc-editor.org/rfc/rfc10024.html)
+on loopback, and verify an update with an [ML-DSA signature](https://csrc.nist.gov/pubs/fips/204/final).
+All three drills run offline. Their migration priorities are lab policy. A passing result makes no
+claim of CNSA 2.0 compliance.
 
 Not possible on this kernel: firewall rules (no netfilter), auditd, SELinux/AppArmor and LUKS. See
 `spikes/RESULTS.md`.
