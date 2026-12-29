@@ -4,144 +4,202 @@ type: task
 lesson: pqc
 controls: [SC-8, SC-13, CIS 3.10, CSF PR.DS-02]
 level: practitioner
-title: Prove a hybrid TLS 1.3 key exchange
+title: Enable hybrid TLS 1.3 in nginx and prove it
 target_seconds: 540
 check_timeout: 20
 setup: |
-  install -d -m 755 /srv/pqc-tls
+  if [ -s /run/nginx/nginx.pid ]; then
+    pid=$(cat /run/nginx/nginx.pid)
+    nginx -s quit 2>/dev/null || kill "$pid" 2>/dev/null || true
+    for _ in {1..40}; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.05
+    done
+  fi
+  install -d -m 755 /etc/nginx/conf.d /run/nginx /etc/ssl/pqc /usr/local/share/ca-certificates
   install -d -m 700 /root/pqc-tls
-  cd /srv/pqc-tls
+  rm -f /etc/nginx/conf.d/*.conf /etc/ssl/pqc/*
+  sed -i '/\.example\.org$/d' /etc/hosts
+  ca_key=/root/pqc-tls/ca.key
+  trap 'rm -f "$ca_key" /tmp/pqc-tls.csr /root/pqc-tls/*.srl' EXIT
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -noenc \
-    -subj /CN=portal.example.org -addext subjectAltName=DNS:portal.example.org \
-    -days 365 -keyout portal.key -out portal.pem
-  printf '%s\n' secp384r1 > groups
-  chown user portal.key groups
-  chmod 600 portal.key
-  cat > handshake <<'SH'
-  #!/bin/bash
-  set -eo pipefail
-  cd /srv/pqc-tls
-  group=$(cat groups)
-  if [[ $1 == baseline ]]; then group=secp384r1; fi
-  log=$(mktemp)
-  openssl s_server -accept 127.0.0.1:0 -www -naccept 1 -tls1_3 \
-    -groups "$group" -ciphersuites TLS_AES_256_GCM_SHA384 \
-    -cert portal.pem -key portal.key > "$log" 2>&1 &
-  pid=$!
-  trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -f "$log"' EXIT
-  for _ in {1..100}; do
-    addr=$(awk '/^ACCEPT / {print $2}' "$log")
-    if [[ -n $addr ]] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+    -subj "/CN=GRC Club Internal Root CA" -days 3650 \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -keyout "$ca_key" -out /usr/local/share/ca-certificates/club-lab-ca.crt 2>/dev/null
+  update-ca-certificates >/dev/null 2>&1
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp384r1 \
+    -out /etc/ssl/pqc/portal.key 2>/dev/null
+  chmod 600 /etc/ssl/pqc/portal.key
+  openssl req -new -key /etc/ssl/pqc/portal.key -subj "/CN=portal.example.org" \
+    -out /tmp/pqc-tls.csr 2>/dev/null
+  openssl x509 -req -in /tmp/pqc-tls.csr \
+    -CA /usr/local/share/ca-certificates/club-lab-ca.crt -CAkey "$ca_key" \
+    -CAcreateserial -CAserial /root/pqc-tls/ca.srl -days 365 -sha384 \
+    -extfile <(printf 'subjectAltName=DNS:portal.example.org\n') \
+    -out /etc/ssl/pqc/portal.pem 2>/dev/null
+  chmod 644 /etc/ssl/pqc/portal.pem
+  printf '127.0.0.13 portal.example.org\n' >> /etc/hosts
+  cat > /etc/nginx/conf.d/portal.conf <<'VHOST'
+  server {
+    listen 127.0.0.13:443 ssl;
+    server_name portal.example.org;
+    ssl_certificate /etc/ssl/pqc/portal.pem;
+    ssl_certificate_key /etc/ssl/pqc/portal.key;
+    ssl_protocols TLSv1.3;
+    ssl_ecdh_curve secp384r1;
+    return 200 "portal ok\n";
+  }
+  VHOST
+  chmod 644 /etc/nginx/conf.d/portal.conf
+  sha256sum /etc/ssl/pqc/portal.pem /etc/ssl/pqc/portal.key > /root/pqc-tls/inputs.sha256
+  nginx -t >/dev/null 2>&1
+  nginx
+  for _ in {1..40}; do
+    grep -q '127\.0\.0\.13:443 ' <<<"$(ss -tln)" && break
     sleep 0.05
   done
-  [[ $addr == 127.0.0.1:* ]] || { cat "$log" >&2; exit 1; }
-  openssl x509 -in portal.pem -noout -fingerprint -sha256
-  timeout 10 openssl s_client -connect "$addr" -tls1_3 -brief \
-    -groups SecP384r1MLKEM1024:secp384r1 -servername portal.example.org \
-    -CAfile portal.pem -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1
-  SH
-  chmod 755 handshake
-  sha256sum handshake portal.pem portal.key > /root/pqc-tls/inputs.sha256
-  ./handshake baseline > /root/pqc-tls/before
+  timeout 10 openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+    -groups SecP384r1MLKEM1024:secp384r1 -verify_hostname portal.example.org \
+    -verify_return_error </dev/null > /root/pqc-tls/before 2>&1
+resume: |
+  install -d -m 755 /run/nginx
+  if ! { [ -s /run/nginx/nginx.pid ] && kill -0 "$(cat /run/nginx/nginx.pid)" 2>/dev/null; }; then
+    if nginx -t >/dev/null 2>&1; then nginx; fi
+  fi
 cleanup: |
-  rm -rf /srv/pqc-tls /root/pqc-tls
-  rm -f /home/user/evidence/pqc-tls-{before,after}.txt
+  if [ -s /run/nginx/nginx.pid ]; then
+    pid=$(cat /run/nginx/nginx.pid)
+    nginx -s quit 2>/dev/null || kill "$pid" 2>/dev/null || true
+    for _ in {1..40}; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.05
+    done
+  fi
+  rm -rf /root/pqc-tls /etc/ssl/pqc /etc/nginx/conf.d/*.conf
+  rm -f /usr/local/share/ca-certificates/club-lab-ca.crt /home/user/evidence/pqc-tls-{before,after}.txt
+  sed -i '/\.example\.org$/d' /etc/hosts
+  update-ca-certificates --fresh >/dev/null 2>&1 || update-ca-certificates >/dev/null 2>&1 || true
 steps:
-  - text: Capture the original connection. Save the full report to `~/evidence/pqc-tls-before.txt`.
+  - text: Inspect the live `nginx` portal and save a baseline TLS 1.3 probe to `~/evidence/pqc-tls-before.txt`.
     walkthrough:
+      - >-
+        **Inspect the running service and its config.** Run `sudo ss -tlnp | grep :443` to confirm `nginx` is listening for `portal.example.org`, then read `cat /etc/nginx/conf.d/portal.conf`. Notice `ssl_protocols TLSv1.3;` and `ssl_ecdh_curve secp384r1;`.
       - |
-        **Inspect the script and look up its flags.** Run `cd /srv/pqc-tls` and `cat handshake`. Nobody memorizes every OpenSSL flag — check what each client or server option does with `-help` (redirect `2>&1` so `grep` sees OpenSSL’s help text):
+        **Look up the `s_client` probe flags.** Check OpenSSL’s own help with `2>&1` instead of memorizing options:
         ```sh
         openssl s_client -help 2>&1 | grep -E \
-          '^ -(connect|tls1_3|brief|groups|servername|CAfile|verify_hostname|verify_return_error)\b'
-        ```
-        Check the server flags the same way with `openssl s_server -help 2>&1 | grep -E '^ -(accept|tls1_3|groups|ciphersuites|cert|key)\b'`.
-      - |
-        **Read the server command.** Port `0` asks Linux for a free port on loopback. On a baseline run, `$group` is fixed to `secp384r1`. The certificate and private key identify the portal.
-        ```sh
-        openssl s_server -accept 127.0.0.1:0 -www -naccept 1 -tls1_3 \
-          -groups "$group" -ciphersuites TLS_AES_256_GCM_SHA384 \
-          -cert portal.pem -key portal.key > "$log" 2>&1 &
+          '^ -(connect|tls1_3|brief|groups|verify_hostname|verify_return_error)\b'
         ```
       - |
-        **Read the client command.** Against a real production host you would run just this `s_client` probe (using system trust roots instead of `-CAfile portal.pem`). Here the script reads `$addr` from the server’s `ACCEPT` line, offers two groups, sets SNI with `-servername`, checks the hostname with `-verify_hostname`, and makes verification errors fatal with `-verify_return_error`.
+        **Capture the baseline handshake.** Offer both hybrid and classical groups so the probe reveals what nginx accepts. Redirect `2>&1` into `tee` because `-brief` writes its report to standard error:
         ```sh
-        timeout 10 openssl s_client -connect "$addr" -tls1_3 -brief \
-          -groups SecP384r1MLKEM1024:secp384r1 -servername portal.example.org \
-          -CAfile portal.pem -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1
+        openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+          -groups SecP384r1MLKEM1024:secp384r1 \
+          -verify_hostname portal.example.org -verify_return_error \
+          </dev/null 2>&1 | tee ~/evidence/pqc-tls-before.txt
         ```
       - >-
-        **Run `./handshake baseline` and save it.** `openssl x509` prints the SHA-256 fingerprint of `portal.pem`, then `s_client` reports the handshake. Check `Verification: OK` and `Verified peername: portal.example.org`. `Peer Temp Key: ECDH, secp384r1, 384 bits` proves the endpoints negotiated classical key exchange despite the hybrid offer. Save the full output to `~/evidence/pqc-tls-before.txt`.
+        **Read the baseline evidence.** Confirm `Verification: OK` and `Verified peername: portal.example.org`. `Peer Temp Key: ECDH, secp384r1, 384 bits` proves nginx negotiated classical key exchange despite the hybrid offer.
     check: diff -q /root/pqc-tls/before /home/user/evidence/pqc-tls-before.txt
     hints:
-      - Run `bash -x ./handshake baseline` to see the expanded commands, including the port Linux picked.
-      - The script sends the client’s brief report to standard output with `2>&1`. Pipe the script to `tee` to see and save that report.
-      - "./handshake baseline | tee FILE"
+      - "`openssl s_client -brief` writes the handshake summary to standard error. Include `2>&1` before piping to `tee`."
+      - "Use `</dev/null` so `s_client` closes cleanly right after the TLS handshake."
+      - "openssl s_client -connect portal.example.org:443 -tls1_3 -brief -groups SecP384r1MLKEM1024:secp384r1 -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1 | tee FILE"
     answer: |
-      cd /srv/pqc-tls
-      ./handshake baseline | tee ~/evidence/pqc-tls-before.txt
-  - text: Configure `/srv/pqc-tls/groups` to allow only the hybrid group combining P-384 and ML-KEM-1024.
+      openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+        -groups SecP384r1MLKEM1024:secp384r1 \
+        -verify_hostname portal.example.org -verify_return_error \
+        </dev/null 2>&1 | tee ~/evidence/pqc-tls-before.txt
+  - text: Update `/etc/nginx/conf.d/portal.conf` so `nginx` prefers P-384 + ML-KEM-1024 with P-384 fallback, test the config, and reload `nginx`.
     walkthrough:
-      - Run `cat /srv/pqc-tls/groups` to see what `s_server -groups` reads on a normal run. The client already offers both choices, so leave `handshake` unchanged.
       - |
-        **Discover the exact group spelling.** Don’t guess names from memory. Check `openssl list -help 2>&1 | grep -i group` if you forget the listing flag, then print TLS 1.3 groups one per line and filter for ML-KEM:
+        **Discover the exact hybrid group name.** Check `openssl list -help 2>&1 | grep -i group` if you forget the flag, then print TLS 1.3 groups one per line and filter for ML-KEM:
         ```sh
         openssl list -tls-groups -tls1_3 | tr ':' '\n' | grep -i mlkem
         ```
-        Look for the single entry combining P-384 (`SecP384r1`) and `MLKEM1024` — both contribute to the same shared secret.
-      - Replace `/srv/pqc-tls/groups` with that single name and read it back. Two names separated by a colon allow alternatives, including a classical fallback. You still need a new handshake to prove what the endpoints negotiate.
-    check: |
-      test "$(cat /srv/pqc-tls/groups)" = SecP384r1MLKEM1024 || { echo "Use a single hybrid group. The lab permits no classical fallback."; exit 1; }
-    hints:
-      - The server reads this file as the value of `openssl s_server -groups`. The AES cipher suite is a separate setting.
-      - "Use `openssl list -tls-groups -tls1_3`. Convert the colons to newlines with `tr` and filter for the entry containing both 384 and 1024."
-      - "printf '%s\\n' GROUP > /srv/pqc-tls/groups"
-    answer: |
-      openssl list -tls-groups -tls1_3 | tr ':' '\n' | grep -Fx SecP384r1MLKEM1024 > /srv/pqc-tls/groups
-  - text: Make a fresh connection. Save the complete report to `~/evidence/pqc-tls-after.txt` and compare it with the original.
-    walkthrough:
-      - Run `./handshake` in `/srv/pqc-tls` without `baseline` so the server reads your updated `groups` file. Save the fingerprint and full client report to `~/evidence/pqc-tls-after.txt`. Because of `</dev/null`, the probe closes right after the handshake.
+        Locate the hybrid group combining P-384 (`SecP384r1`) with `MLKEM1024`.
       - >-
-        **Check peer authentication first.** Require `Protocol version: TLSv1.3`, `Verification: OK` and `Verified peername: portal.example.org`. Stop if verification fails. A group name alone cannot tell you who answered.
+        **Edit `/etc/nginx/conf.d/portal.conf`.** Change `ssl_ecdh_curve` to `SecP384r1MLKEM1024:secp384r1;`. Putting the hybrid group first prefers post-quantum key exchange for modern clients while keeping `secp384r1` so legacy clients do not break in production.
       - |
-        **Compare both reports.** A difference is expected. Unified diff (`-u`; check options with `diff --help`) marks removed lines with `-` and replacements with `+`:
+        **Test syntax and reload live.** Editing a file does not update the running workers. Check `nginx -h 2>&1` for the test and reload flags, then validate and reload:
+        ```sh
+        sudo nginx -t && sudo nginx -s reload
+        ```
+    check: |
+      nginx -t
+      grep -Eq '^[[:space:]]*ssl_ecdh_curve[[:space:]]+SecP384r1MLKEM1024:(secp384r1|P-384)[[:space:]]*;' /etc/nginx/conf.d/portal.conf \
+        || { echo "Set ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1; in /etc/nginx/conf.d/portal.conf."; exit 1; }
+      hybrid=$(timeout 10 openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+        -groups SecP384r1MLKEM1024:secp384r1 -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1)
+      grep -Fxq 'Negotiated TLS1.3 group: SecP384r1MLKEM1024' <<<"$hybrid" \
+        || { echo "Live probe did not negotiate SecP384r1MLKEM1024. Reload nginx with sudo nginx -s reload."; exit 1; }
+      legacy=$(timeout 10 openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+        -groups secp384r1 -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1)
+      grep -Fxq 'Peer Temp Key: ECDH, secp384r1, 384 bits' <<<"$legacy" \
+        || { echo "Legacy secp384r1 clients failed to connect. Keep secp384r1 as fallback after SecP384r1MLKEM1024."; exit 1; }
+    hints:
+      - "`/etc/nginx/conf.d/portal.conf` is owned by root, so editing it and reloading nginx both need `sudo`."
+      - "Use `sudo sed -i 's/ssl_ecdh_curve .*/ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1;/' /etc/nginx/conf.d/portal.conf`, then validate with `sudo nginx -t`."
+      - "sudo nginx -t && sudo nginx -s reload"
+    answer: |
+      sudo sed -i 's/ssl_ecdh_curve .*/ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1;/' /etc/nginx/conf.d/portal.conf
+      sudo nginx -t && sudo nginx -s reload
+  - text: Probe `portal.example.org:443` again, save the full report to `~/evidence/pqc-tls-after.txt`, and compare it with the baseline.
+    walkthrough:
+      - >-
+        **Capture the post-change handshake.** Run the same `openssl s_client` probe against `portal.example.org:443`, saving its output to `~/evidence/pqc-tls-after.txt`. You can also test a legacy client with `-groups secp384r1` to confirm fallback still connects.
+      - >-
+        **Check peer authentication first.** Require `Protocol version: TLSv1.3`, `Verification: OK` and `Verified peername: portal.example.org`. Stop if verification fails—a group name alone cannot tell you who answered.
+      - |
+        **Diff before and after.** Unified diff (`-u`; check options with `diff --help`) marks removed lines with `-` and replacements with `+`:
         ```sh
         diff -u ~/evidence/pqc-tls-before.txt ~/evidence/pqc-tls-after.txt
         ```
       - >-
-        **Identify what changed — and what stayed classical.** `Peer Temp Key` should give way to `Negotiated TLS1.3 group: SecP384r1MLKEM1024`, proving hybrid key establishment for this connection. The fingerprint, AES-256-GCM cipher and ECDSA signature type should stay the same. Certificate authentication still needs its own migration.
+        **Identify what changed — and what stayed classical.** `Peer Temp Key: ECDH, secp384r1, 384 bits` should give way to `Negotiated TLS1.3 group: SecP384r1MLKEM1024`. The `TLS_AES_256_GCM_SHA384` cipher and `ecdsa_secp384r1_sha384` signature stay identical—certificate authentication still needs its own migration.
     check: |
-      cd /srv/pqc-tls
+      nginx -t
       test -s /home/user/evidence/pqc-tls-after.txt
-      test "$(cat groups)" = SecP384r1MLKEM1024
       sha256sum -c --quiet /root/pqc-tls/inputs.sha256
-      report=$(sudo -u user ./handshake)
+      report=$(timeout 10 openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+        -groups SecP384r1MLKEM1024:secp384r1 -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1)
       grep -Fxq 'Protocol version: TLSv1.3' <<<"$report"
       grep -Fxq 'Verification: OK' <<<"$report"
       grep -Fxq 'Negotiated TLS1.3 group: SecP384r1MLKEM1024' <<<"$report"
-      diff -q <(printf '%s\n' "$report") /home/user/evidence/pqc-tls-after.txt || { echo "Save the full live handshake for this certificate, including the negotiated group."; exit 1; }
+      diff -q <(printf '%s\n' "$report") /home/user/evidence/pqc-tls-after.txt \
+        || { echo "Save the fresh live s_client report from portal.example.org:443 after reloading nginx."; exit 1; }
     hints:
-      - Look for `Negotiated TLS1.3 group`. The cipher and the server's ECDSA signature should stay the same.
-      - Run the helper without `baseline` to use the current group file. Save the certificate fingerprint with the report.
-      - "./handshake | tee FILE"
+      - Look for `Negotiated TLS1.3 group: SecP384r1MLKEM1024`. The cipher and ECDSA signature should stay unchanged.
+      - Re-run the same `openssl s_client` command from Checkpoint 1 and save it to `~/evidence/pqc-tls-after.txt`.
+      - "openssl s_client -connect portal.example.org:443 -tls1_3 -brief -groups SecP384r1MLKEM1024:secp384r1 -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1 | tee FILE"
     answer: |
-      cd /srv/pqc-tls
-      ./handshake | tee ~/evidence/pqc-tls-after.txt
+      openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+        -groups SecP384r1MLKEM1024:secp384r1 \
+        -verify_hostname portal.example.org -verify_return_error \
+        </dev/null 2>&1 | tee ~/evidence/pqc-tls-after.txt
 warnings:
-  - check: cd /srv/pqc-tls && sha256sum -c --quiet /root/pqc-tls/inputs.sha256
-    text: The test helper or portal credentials changed. Edit only `groups` and keep the private key out of your evidence.
+  - check: nginx -t
+    text: "`nginx -t` reports a syntax error. Fix `/etc/nginx/conf.d/portal.conf` before reloading or the portal will fail to reload."
+  - check: sha256sum -c --quiet /root/pqc-tls/inputs.sha256
+    text: The portal certificate or private key changed. Edit only `/etc/nginx/conf.d/portal.conf` and keep private keys out of `~/evidence/`.
 ---
-The portal already encrypts traffic with AES-256-GCM over TLS 1.3. The change ticket calls for hybrid key establishment under RFC 10024. Because this practice machine runs offline with no persistent daemons, `/srv/pqc-tls/handshake` spins up a one-shot local `openssl s_server` and probes it with `openssl s_client` — against a live server you would run only `openssl s_client`. Prove how the endpoints agreed on keys before and after changing only `/srv/pqc-tls/groups`.
+`nginx` is serving `portal.example.org:443` with TLS 1.3 and AES-256-GCM. The change ticket calls for hybrid key establishment under RFC 10024 while keeping classical P-384 fallback for legacy clients. Capture a live baseline probe, update `/etc/nginx/conf.d/portal.conf`, validate and reload `nginx`, and prove what changed.
 
 <!-- answer -->
 ```sh
-cd /srv/pqc-tls
-cat handshake
-./handshake baseline | tee ~/evidence/pqc-tls-before.txt
-openssl list -tls-groups -tls1_3 | tr ':' '\n' | grep -Fx SecP384r1MLKEM1024 > groups
-cat groups
-./handshake | tee ~/evidence/pqc-tls-after.txt
+sudo ss -tlnp | grep :443
+cat /etc/nginx/conf.d/portal.conf
+openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+  -groups SecP384r1MLKEM1024:secp384r1 \
+  -verify_hostname portal.example.org -verify_return_error \
+  </dev/null 2>&1 | tee ~/evidence/pqc-tls-before.txt
+sudo sed -i 's/ssl_ecdh_curve .*/ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1;/' /etc/nginx/conf.d/portal.conf
+sudo nginx -t && sudo nginx -s reload
+openssl s_client -connect portal.example.org:443 -tls1_3 -brief \
+  -groups SecP384r1MLKEM1024:secp384r1 \
+  -verify_hostname portal.example.org -verify_return_error \
+  </dev/null 2>&1 | tee ~/evidence/pqc-tls-after.txt
 diff -u ~/evidence/pqc-tls-before.txt ~/evidence/pqc-tls-after.txt || test "$?" -eq 1
 ```
 
-The new group combines ephemeral P-384 ECDH with ML-KEM-1024. AES-256-GCM still protects the data, and the same ECDSA certificate authenticates the portal. The certificate and its trust chain remain a separate migration task.
+Modern clients now negotiate `SecP384r1MLKEM1024` (ephemeral P-384 ECDH + ML-KEM-1024), while legacy clients still fall back cleanly to `secp384r1`. AES-256-GCM still protects the data, and the same ECDSA certificate authenticates the portal.

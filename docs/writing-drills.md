@@ -18,6 +18,8 @@ target_seconds: 300            # the pass time (default 300)
 check_timeout: 10              # seconds per check (default 10)
 setup: |                       # builds the scenario, as root; must leave a clean, known state
   rm -rf /srv/payroll ...
+resume: |                      # optional: restarts background daemons (e.g. nginx) after a tab reload
+  ...
 cleanup: |                     # removes everything the drill and the learner created
   rm -rf /srv/payroll ...
 steps:
@@ -63,7 +65,7 @@ solution. Neither walkthroughs nor tooltips count as hints.
 
 | Script | Runs as | Notes |
 |---|---|---|
-| `setup`, `cleanup`, every `check` and warning | root, bash `set -eo pipefail` | A check passes when every line exits 0. |
+| `setup`, `resume`, `cleanup`, every `check` and warning | root, bash `set -eo pipefail` | A check passes when every line exits 0. |
 | The learner's terminal, and each `answer` in the validator | `user` (uid 1000, home `/home/user`), passwordless `sudo` | Answers that need root say `sudo`, exactly as the learner would type them. |
 
 ## Mapping controls
@@ -91,8 +93,10 @@ PR.AA-05. A drill can cover part of a safeguard or outcome. Verify identifiers a
 - **YAML:** a value containing `: ` or ` #` must be quoted or written as a block (`answer: |`).
 - **Heredocs** in `setup`: indent the body and the terminator exactly like the other lines, so YAML strips
   them to column 0.
-- **No network, no daemons.** The page has no internet, and processes do not survive a reload. Every tool
-  must be in the baked disk (`scripts/bake-disk.ts`); a drill that needs a running service starts it in its checks.
+- **No network; restart daemons on reload.** The page has no internet, and running processes do not survive
+  a browser tab reload. Every tool must be in the baked disk (`scripts/bake-disk.ts`). If a drill runs a local
+  daemon such as `nginx`, start it in `setup`, add a `resume` hook that restarts it without overwriting the
+  learner’s edits, and stop it in `cleanup`.
 
 ## Alpine and Debian
 
