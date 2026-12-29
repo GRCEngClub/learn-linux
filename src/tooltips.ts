@@ -58,16 +58,22 @@ export function drillTooltips(panel: HTMLElement) {
     if (!pinned && active?.term !== document.activeElement) timer = window.setTimeout(close, 180);
   }
 
+  // Pressing a definition can blur its term without focusing anything else.
+  // Dismiss when the pointer or focus actually moves outside the pair.
+  function dismissOutside({ target }: Event) {
+    if (active && target instanceof Node && !active.term.contains(target) && !active.box.contains(target)) close();
+  }
+
   panel.addEventListener("scroll", reposition);
   window.addEventListener("resize", reposition);
+  window.addEventListener("blur", close);
   window.visualViewport?.addEventListener("resize", reposition);
   window.visualViewport?.addEventListener("scroll", reposition);
   // xterm consumes keystrokes while the shell has focus. Observe Escape on
   // the way in so it can also dismiss a hovered definition.
   document.addEventListener("keydown", e => { if (e.key === "Escape") close(); }, true);
-  document.addEventListener("pointerdown", e => {
-    if (active && e.target instanceof Node && !active.term.contains(e.target) && !active.box.contains(e.target)) close();
-  });
+  document.addEventListener("pointerdown", dismissOutside);
+  document.addEventListener("focusin", dismissOutside);
 
   function trigger(name: string, meaning: string, index: number) {
     // A real inline span can wrap and be selected as part of a shell command.
@@ -93,9 +99,13 @@ export function drillTooltips(panel: HTMLElement) {
     });
     term.addEventListener("pointerleave", leave);
     box.addEventListener("pointerenter", () => window.clearTimeout(timer));
+    box.addEventListener("pointerdown", () => {
+      // Keep native text selection and touch scrolling working across pointerleave.
+      window.clearTimeout(timer);
+      pinned = true;
+    });
     box.addEventListener("pointerleave", leave);
     term.addEventListener("focus", () => show(tip));
-    term.addEventListener("blur", () => { if (active === tip) close(); });
     term.addEventListener("click", () => {
       if (active === tip && pinned) return close();
       show(tip);
