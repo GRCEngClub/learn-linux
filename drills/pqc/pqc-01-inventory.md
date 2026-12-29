@@ -211,6 +211,19 @@ steps:
 warnings:
   - check: sha256sum -c --quiet /root/pqc-inventory/inputs.sha256
     text: An nginx config or `/srv/pqc-inventory/services.csv` changed. This is a read-only audit; leave the services as you found them and write findings under `~/evidence/`.
+agent:
+  prompt: |
+    Read-only PQC inventory on this host — do not edit configs or restart services.
+    1. Print `openssl version` and `openssl list -tls-groups -tls1_3` to confirm this client can actually offer ML-KEM hybrid groups (no false negatives).
+    2. List every listening TLS socket (`sudo ss -tlnp`) and locate the corresponding proxy/web configs.
+    3. Probe each live `<host>:443` endpoint with `openssl s_client -tls1_3 -brief -groups SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519 -verify_hostname <host> -verify_return_error </dev/null 2>&1`.
+    4. Record the negotiated key exchange group (`Negotiated TLS1.3 group:` or `Peer Temp Key:`) separately from the AES cipher and certificate signature.
+    5. Join the live probe results with `<asset-register.csv>` and prioritize classical key exchange on internet-facing, critical, or long-retention (>= 7 years) services. Save raw outputs and a CSV summary under `~/evidence/`.
+  verify:
+    - Confirm the agent didn’t confuse **cipher** (`TLS_AES_256_GCM_SHA384`) with **key exchange** (`secp384r1` / `X25519` vs `MLKEM`).
+    - Confirm it probed the **live port**, not just grepped config files—unreloaded edits aren’t live.
+    - Check that the local OpenSSL build actually supports hybrid groups; an older client silently falls back to classical and flags PQC-ready servers as non-compliant.
+    - Verify no config files were modified and certificate signature migrations are tracked separately from key exchange.
 ---
 Five TLS 1.3 services are running locally behind `nginx` on port 443, and the asset register export in `/srv/pqc-inventory/services.csv` records each service’s hostname, owner, exposure, criticality and retention period. Probe the live endpoints to decide which service owners to contact first for post-quantum key exchange.
 

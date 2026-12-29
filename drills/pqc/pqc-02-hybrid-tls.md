@@ -182,6 +182,23 @@ warnings:
     text: "`nginx -t` reports a syntax error. Fix `/etc/nginx/conf.d/portal.conf` before reloading or the portal will fail to reload."
   - check: sha256sum -c --quiet /root/pqc-tls/inputs.sha256
     text: The portal certificate or private key changed. Edit only `/etc/nginx/conf.d/portal.conf` and keep private keys out of `~/evidence/`.
+agent:
+  prompt: |
+    Enable hybrid TLS 1.3 key exchange on `<host>` (`/etc/nginx/conf.d/<site>.conf`) without breaking legacy clients or touching certificates/private keys.
+    1. Capture a live baseline `openssl s_client -tls1_3 -brief` probe against `<host>:443` (with `-verify_hostname` and `-verify_return_error`) and save it to `~/evidence/tls-before.txt`.
+    2. Confirm supported hybrid group names from `openssl list -tls-groups -tls1_3`, then set `ssl_ecdh_curve` to prefer the hybrid group with a classical fallback (e.g. `SecP384r1MLKEM1024:secp384r1;` or `X25519MLKEM768:X25519;`).
+    3. Validate with `sudo nginx -t` before reloading gracefully with `sudo nginx -s reload`.
+    4. Probe `<host>:443` twice: once offering hybrid+classical (save to `~/evidence/tls-after.txt`) and once offering only the classical curve (`-groups secp384r1`) to prove legacy fallback still connects.
+    5. Show `diff -u ~/evidence/tls-before.txt ~/evidence/tls-after.txt` and state explicitly what stayed classical.
+  verify:
+    - >-
+      Inspect the `diff -u`: verify `Peer Temp Key` switched to `Negotiated TLS1.3 group` **and** `Verification: OK` + `Verified peername` still pass.
+    - >-
+      Confirm the agent actually ran a legacy-only probe (`-groups secp384r1`)—agents often drop classical fallback curves and silently break older clients.
+    - >-
+      Check that `nginx -t` and `nginx -s reload` ran (an un-reloaded edit passes a file grep but does nothing on port 443).
+    - >-
+      Confirm private keys and certs were untouched and the summary notes that certificate authentication (e.g., ECDSA/RSA) is still classical.
 ---
 `nginx` is serving `portal.example.org:443` with TLS 1.3 and AES-256-GCM. The change ticket calls for hybrid key establishment under RFC 10024 while keeping classical P-384 fallback for legacy clients. Capture a live baseline probe, update `/etc/nginx/conf.d/portal.conf`, validate and reload `nginx`, and prove what changed.
 

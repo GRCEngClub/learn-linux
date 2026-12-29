@@ -123,7 +123,7 @@ export function drillTooltips(panel: HTMLElement) {
   // the terminal, check output, hidden answers or arbitrary HTML.
   function annotate() {
     const seen = new Set<string>();
-    for (const section of panel.querySelectorAll(".task, .step-text, .hint, .walkthrough")) {
+    for (const section of panel.querySelectorAll(".task, .step-text, .hint, .walkthrough, .agent-verify")) {
       const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
       const nodes: Text[] = [];
       while (walker.nextNode()) nodes.push(walker.currentNode as Text);

@@ -50,6 +50,11 @@ export interface Step {
   answer?: string;
 }
 
+export interface AgentGuide {
+  prompt: string;
+  verify: string[];
+}
+
 export interface Drill {
   id: string;
   file: string;
@@ -68,6 +73,7 @@ export interface Drill {
   cleanup?: string;
   steps: Step[];
   warnings: { check: string; text: string }[];
+  agent?: AgentGuide;
 }
 
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/;
@@ -105,6 +111,16 @@ export function parseDrill(source: string, file: string, distro?: Distro): Drill
     if (!fm.check) throw new Error(`${file}: a task needs check or steps`);
     steps = [{ text: firstSentence(task), check: String(fm.check), hints: (fm.hints ?? []).map(String) }];
   }
+  let agent: AgentGuide | undefined;
+  if (fm.agent !== undefined) {
+    const prompt = typeof fm.agent?.prompt === "string" ? fm.agent.prompt.trim() : "";
+    const verify = fm.agent?.verify;
+    if (!prompt || !Array.isArray(verify) || !verify.length ||
+      verify.some((item) => typeof item !== "string" || !item.trim())) {
+      throw new Error(`${file}: agent needs a non-empty prompt and verify list`);
+    }
+    agent = { prompt, verify: verify.map((item) => item.trim()) };
+  }
   return {
     id: String(fm.id),
     file,
@@ -123,6 +139,7 @@ export function parseDrill(source: string, file: string, distro?: Distro): Drill
     cleanup: fm.cleanup,
     steps,
     warnings: (fm.warnings ?? []).map((w: any) => ({ check: String(w.check), text: String(w.text) })),
+    agent,
   };
 }
 

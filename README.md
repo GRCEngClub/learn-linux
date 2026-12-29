@@ -67,6 +67,7 @@ see "A new tool for drills" in `docs/writing-drills.md` for the baking and publi
 The [PQC lesson](drills/pqc/) follows the NSA advisory [Immediate Actions to Push Toward Post-Quantum](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/NSA-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
 Probe live `nginx` TLS 1.3 services to prioritize migrations, enable and prove a [hybrid TLS 1.3 key exchange](https://www.rfc-editor.org/rfc/rfc10024.html)
 with classical fallback, and verify a signed update with [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) while auditing PEM keys on disk.
+Each PQC drill also includes an **On the job: prompting & verifying an AI agent** section (see [docs/pqc-with-agents.md](docs/pqc-with-agents.md)) showing how to direct an AI agent on real servers and verify its receipts.
 All three drills run offline. Their migration priorities are lab policy. A passing result makes no
 claim of CNSA 2.0 compliance.
 
@@ -75,6 +76,7 @@ Not possible on this kernel: firewall rules (no netfilter), auditd, SELinux/AppA
 
 ## Documentation
 
+- [docs/pqc-with-agents.md](docs/pqc-with-agents.md): prompting and verifying AI agents during a PQC migration.
 - [docs/writing-drills.md](docs/writing-drills.md): the drill format, checks, hints, and testing a drill.
 - [docs/architecture.md](docs/architecture.md): how the page, the Linux machine and Pi Durable fit together.
 

@@ -105,3 +105,28 @@ test("an invalid walkthrough fails at build time with its file and step", () => 
   const source = "---\nid: test\ntype: task\nlesson: pqc\nsteps:\n  - text: Read\n    check: test -s report\n    walkthrough: [one, ' ']\n---\n";
   assert.throws(() => parseDrill(source, "bad.md"), /bad\.md: step 1 walkthrough/);
 });
+
+test("PQC drills include adaptable AI agent prompts and receipt checks without leaking lab paths", () => {
+  for (const distro of ["alpine", "debian"] as const) {
+    const pqc = parseDrills(files, distro).filter(d => d.lesson === "pqc");
+    assert.equal(pqc.length, 3);
+    for (const d of pqc) {
+      assert.ok(d.agent, `${d.id} should define an agent guide`);
+      assert.ok(d.agent.prompt.length > 80, `${d.id} prompt should be substantive`);
+      assert.ok(d.agent.verify.length >= 3, `${d.id} should list at least 3 verification checks`);
+      assert.match(d.agent.prompt, /<[a-z0-9._-]+>/i, `${d.id} prompt should use production placeholders`);
+      assert.doesNotMatch(d.agent.prompt, /\/srv\/pqc-|\/etc\/nginx\/conf\.d\/portal\.conf/,
+        `${d.id} prompt should stay generic instead of leaking exact lab file paths`);
+    }
+  }
+});
+
+test("parseDrill validates optional agent guides", () => {
+  const ok = parseDrill(
+    "---\nid: a\ntype: task\nlesson: pqc\nsteps:\n  - text: Check\n    check: true\nagent:\n  prompt: Audit <host>:443 read-only.\n  verify:\n    - Check live s_client output.\n---\n",
+    "a.md",
+  );
+  assert.deepEqual(ok.agent, { prompt: "Audit <host>:443 read-only.", verify: ["Check live s_client output."] });
+  const bad = "---\nid: b\ntype: task\nlesson: pqc\nsteps:\n  - text: Check\n    check: true\nagent:\n  prompt: ' '\n  verify: []\n---\n";
+  assert.throws(() => parseDrill(bad, "bad-agent.md"), /bad-agent\.md: agent needs a non-empty prompt and verify list/);
+});
