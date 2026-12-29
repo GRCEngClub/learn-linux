@@ -118,6 +118,11 @@ test("PQC drills include adaptable AI agent prompts and receipt checks without l
       assert.doesNotMatch(d.agent.prompt, /\/srv\/pqc-|\/etc\/nginx\/conf\.d\/portal\.conf/,
         `${d.id} prompt should stay generic instead of leaking exact lab file paths`);
     }
+    const [inv, tls, upd] = pqc;
+    assert.ok(inv.agent!.prompt.includes("-connect <host>:443"), "inventory agent prompt should include -connect <host>:443");
+    assert.ok(tls.agent!.prompt.includes("-groups <hybrid>:<classical>"), "hybrid TLS agent prompt should pin identical before/after groups");
+    assert.ok(tls.agent!.prompt.includes("-groups <classical>"), "hybrid TLS agent prompt should test the configured fallback curve");
+    assert.ok(upd.agent!.prompt.includes("hostkeyalgorithms"), "signed update agent prompt should separate SSH kex from hostkey signatures");
   }
 });
 

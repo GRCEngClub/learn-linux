@@ -179,12 +179,12 @@ agent:
     1. Inspect the out-of-band trusted public key (`openssl pkey -pubin -in <trusted-key.pem> -text_pub -noout`) to confirm its algorithm (e.g., ML-DSA-87).
     2. Verify each candidate artifact’s raw bytes with `openssl pkeyutl -verify -pubin -inkey <trusted-key.pem> -rawin -in <artifact> -sigfile <artifact.sig>` and record each exact verdict and shell exit status (`0` vs nonzero). Do not use `openssl dgst` for ML-DSA.
     3. Stage only the verified copy, keep all original/rejected artifacts untouched for audit trail, and re-verify the staged bytes.
-    4. For every certificate and public key path referenced on this host, inspect the actual PEM file (`openssl x509 -noout -text` or `openssl pkey -pubin -text_pub -noout`) plus `sudo sshd -T | grep '^kexalgorithms '`, and list remaining classical signature dependencies with owner and action (`migrate` vs `isolate`).
+    4. For every certificate and public key path referenced on this host, inspect the actual PEM file (`openssl x509 -noout -text` or `openssl pkey -pubin -text_pub -noout`) and list remaining classical signature dependencies with owner and action (`migrate` vs `isolate`). Separately check `sudo sshd -T | grep -E '^(kexalgorithms|hostkeyalgorithms) '` to distinguish SSH key exchange from classical SSH host-key signatures.
   verify:
     - Make sure the agent used `openssl pkeyutl -verify -rawin` (ML-DSA hashes internally per FIPS 204; agents frequently hallucinate `openssl dgst -verify` flags that fail).
     - Check that it distinguishes a **signature mismatch** (`Signature Verification Failure`) from a broken file path or bad flag—both exit nonzero.
     - Confirm the staged copy itself was re-verified and rejected originals were preserved, not deleted.
-    - Check that every reported key algorithm came from inspecting the actual PEM file on disk rather than repeating a tracker column.
+    - Check that every reported key algorithm came from inspecting the actual PEM file on disk rather than repeating a tracker column, and that SSH key exchange (`kexalgorithms`) isn’t confused with classical SSH host-key signatures (`hostkeyalgorithms`).
 ---
 Two mirrors delivered different firmware for the same device. Through a separate trusted channel, the release team supplied an ML-DSA-87 public key and a detached signature under `/srv/pqc-update/trusted/`. The migration tracker in `/srv/pqc-update/rollout.csv` points to the key and certificate files on this server without assuming their algorithms.
 

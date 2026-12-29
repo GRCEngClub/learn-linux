@@ -216,7 +216,7 @@ agent:
     Read-only PQC inventory on this host — do not edit configs or restart services.
     1. Print `openssl version` and `openssl list -tls-groups -tls1_3` to confirm this client can actually offer ML-KEM hybrid groups (no false negatives).
     2. List every listening TLS socket (`sudo ss -tlnp`) and locate the corresponding proxy/web configs.
-    3. Probe each live `<host>:443` endpoint with `openssl s_client -tls1_3 -brief -groups SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519 -verify_hostname <host> -verify_return_error </dev/null 2>&1`.
+    3. Probe each live `<host>:443` endpoint with `openssl s_client -connect <host>:443 -tls1_3 -brief -groups SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519 -verify_hostname <host> -verify_return_error </dev/null 2>&1`.
     4. Record the negotiated key exchange group (`Negotiated TLS1.3 group:` or `Peer Temp Key:`) separately from the AES cipher and certificate signature.
     5. Join the live probe results with `<asset-register.csv>` and prioritize classical key exchange on internet-facing, critical, or long-retention (>= 7 years) services. Save raw outputs and a CSV summary under `~/evidence/`.
   verify:

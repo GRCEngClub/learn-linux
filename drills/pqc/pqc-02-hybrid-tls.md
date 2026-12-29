@@ -185,16 +185,16 @@ warnings:
 agent:
   prompt: |
     Enable hybrid TLS 1.3 key exchange on `<host>` (`/etc/nginx/conf.d/<site>.conf`) without breaking legacy clients or touching certificates/private keys.
-    1. Capture a live baseline `openssl s_client -tls1_3 -brief` probe against `<host>:443` (with `-verify_hostname` and `-verify_return_error`) and save it to `~/evidence/tls-before.txt`.
-    2. Confirm supported hybrid group names from `openssl list -tls-groups -tls1_3`, then set `ssl_ecdh_curve` to prefer the hybrid group with a classical fallback (e.g. `SecP384r1MLKEM1024:secp384r1;` or `X25519MLKEM768:X25519;`).
-    3. Validate with `sudo nginx -t` before reloading gracefully with `sudo nginx -s reload`.
-    4. Probe `<host>:443` twice: once offering hybrid+classical (save to `~/evidence/tls-after.txt`) and once offering only the classical curve (`-groups secp384r1`) to prove legacy fallback still connects.
+    1. Confirm supported hybrid group names from `openssl list -tls-groups -tls1_3` and choose a `<hybrid>:<classical>` pair (e.g., `SecP384r1MLKEM1024:secp384r1` or `X25519MLKEM768:X25519`).
+    2. Capture a live baseline probe offering that exact pair (`openssl s_client -connect <host>:443 -tls1_3 -brief -groups <hybrid>:<classical> -verify_hostname <host> -verify_return_error </dev/null 2>&1`) and save it to `~/evidence/tls-before.txt`.
+    3. Update `ssl_ecdh_curve <hybrid>:<classical>;` in `/etc/nginx/conf.d/<site>.conf`, validate with `sudo nginx -t`, and reload gracefully with `sudo nginx -s reload`.
+    4. Probe `<host>:443` twice: first with the exact same `-groups <hybrid>:<classical>` command (save to `~/evidence/tls-after.txt`), then with `-groups <classical>` alone to prove legacy fallback still connects.
     5. Show `diff -u ~/evidence/tls-before.txt ~/evidence/tls-after.txt` and state explicitly what stayed classical.
   verify:
     - >-
-      Inspect the `diff -u`: verify `Peer Temp Key` switched to `Negotiated TLS1.3 group` **and** `Verification: OK` + `Verified peername` still pass.
+      Inspect the `diff -u`: verify the same `-groups <hybrid>:<classical>` offer was used before and after, `Peer Temp Key` switched to `Negotiated TLS1.3 group`, **and** `Verification: OK` + `Verified peername` still pass.
     - >-
-      Confirm the agent actually ran a legacy-only probe (`-groups secp384r1`)—agents often drop classical fallback curves and silently break older clients.
+      Confirm the agent actually ran a legacy-only probe with `-groups <classical>` matching the configured fallback curve—agents often drop classical fallback curves and silently break older clients.
     - >-
       Check that `nginx -t` and `nginx -s reload` ran (an un-reloaded edit passes a file grep but does nothing on port 443).
     - >-

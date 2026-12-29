@@ -18,7 +18,7 @@ Do not let an agent edit production configs during discovery. Force it to verify
 Read-only PQC inventory on this host — do not edit configs or restart services.
 1. Print `openssl version` and `openssl list -tls-groups -tls1_3` to confirm this client can actually offer ML-KEM hybrid groups (no false negatives).
 2. List every listening TLS socket (`sudo ss -tlnp`) and locate the corresponding proxy/web configs.
-3. Probe each live `<host>:443` endpoint with `openssl s_client -tls1_3 -brief -groups SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519 -verify_hostname <host> -verify_return_error </dev/null 2>&1`.
+3. Probe each live `<host>:443` endpoint with `openssl s_client -connect <host>:443 -tls1_3 -brief -groups SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519 -verify_hostname <host> -verify_return_error </dev/null 2>&1`.
 4. Record the negotiated key exchange group (`Negotiated TLS1.3 group:` or `Peer Temp Key:`) separately from the AES cipher and certificate signature.
 5. Join the live probe results with `<asset-register.csv>` and prioritize classical key exchange on internet-facing, critical, or long-retention (>= 7 years) services. Save raw outputs and a CSV summary under `~/evidence/`.
 ```
@@ -39,17 +39,17 @@ Once you know which service to migrate first, scope the agent to **one virtual h
 
 ```text
 Enable hybrid TLS 1.3 key exchange on `<host>` (`/etc/nginx/conf.d/<site>.conf`) without breaking legacy clients or touching certificates/private keys.
-1. Capture a live baseline `openssl s_client -tls1_3 -brief` probe against `<host>:443` (with `-verify_hostname` and `-verify_return_error`) and save it to `~/evidence/tls-before.txt`.
-2. Confirm supported hybrid group names from `openssl list -tls-groups -tls1_3`, then set `ssl_ecdh_curve` to prefer the hybrid group with a classical fallback (e.g. `SecP384r1MLKEM1024:secp384r1;` or `X25519MLKEM768:X25519;`).
-3. Validate with `sudo nginx -t` before reloading gracefully with `sudo nginx -s reload`.
-4. Probe `<host>:443` twice: once offering hybrid+classical (save to `~/evidence/tls-after.txt`) and once offering only the classical curve (`-groups secp384r1`) to prove legacy fallback still connects.
+1. Confirm supported hybrid group names from `openssl list -tls-groups -tls1_3` and choose a `<hybrid>:<classical>` pair (e.g., `SecP384r1MLKEM1024:secp384r1` or `X25519MLKEM768:X25519`).
+2. Capture a live baseline probe offering that exact pair (`openssl s_client -connect <host>:443 -tls1_3 -brief -groups <hybrid>:<classical> -verify_hostname <host> -verify_return_error </dev/null 2>&1`) and save it to `~/evidence/tls-before.txt`.
+3. Update `ssl_ecdh_curve <hybrid>:<classical>;` in `/etc/nginx/conf.d/<site>.conf`, validate with `sudo nginx -t`, and reload gracefully with `sudo nginx -s reload`.
+4. Probe `<host>:443` twice: first with the exact same `-groups <hybrid>:<classical>` command (save to `~/evidence/tls-after.txt`), then with `-groups <classical>` alone to prove legacy fallback still connects.
 5. Show `diff -u ~/evidence/tls-before.txt ~/evidence/tls-after.txt` and state explicitly what stayed classical.
 ```
 
 ### Verify the agent’s receipts
 
-- **Check the diff:** Confirm `-Peer Temp Key: ECDH, secp384r1, 384 bits` became `+Negotiated TLS1.3 group: SecP384r1MLKEM1024`, while `Verification: OK` and `Verified peername: <host>` remain intact.
-- **Check fallback explicitly:** Agents frequently configure hybrid-only curves (`ssl_ecdh_curve SecP384r1MLKEM1024;`), which breaks older browsers, curl builds, and internal clients. Require proof of a passing `-groups secp384r1` handshake.
+- **Check the diff:** Confirm both before and after probes used the same `-groups <hybrid>:<classical>` offer, `-Peer Temp Key` became `+Negotiated TLS1.3 group: <hybrid>`, and `Verification: OK` + `Verified peername: <host>` remain intact.
+- **Check fallback explicitly:** Agents frequently configure hybrid-only curves (`ssl_ecdh_curve <hybrid>;`), which breaks older browsers, curl builds, and internal clients. Require proof of a passing `-groups <classical>` handshake matching the configured fallback curve.
 - **Check what stayed classical:** Enabling ML-KEM protects key establishment against harvest-now, decrypt-later attacks, but the server’s TLS certificate signature (typically ECDSA or RSA) still requires its own migration path.
 
 ---
@@ -65,14 +65,14 @@ Verify a PQC-signed release artifact and audit on-disk keys without trusting alg
 1. Inspect the out-of-band trusted public key (`openssl pkey -pubin -in <trusted-key.pem> -text_pub -noout`) to confirm its algorithm (e.g., ML-DSA-87).
 2. Verify each candidate artifact’s raw bytes with `openssl pkeyutl -verify -pubin -inkey <trusted-key.pem> -rawin -in <artifact> -sigfile <artifact.sig>` and record each exact verdict and shell exit status (`0` vs nonzero). Do not use `openssl dgst` for ML-DSA.
 3. Stage only the verified copy, keep all original/rejected artifacts untouched for audit trail, and re-verify the staged bytes.
-4. For every certificate and public key path referenced on this host, inspect the actual PEM file (`openssl x509 -noout -text` or `openssl pkey -pubin -text_pub -noout`) plus `sudo sshd -T | grep '^kexalgorithms '`, and list remaining classical signature dependencies with owner and action (`migrate` vs `isolate`).
+4. For every certificate and public key path referenced on this host, inspect the actual PEM file (`openssl x509 -noout -text` or `openssl pkey -pubin -text_pub -noout`) and list remaining classical signature dependencies with owner and action (`migrate` vs `isolate`). Separately check `sudo sshd -T | grep -E '^(kexalgorithms|hostkeyalgorithms) '` to distinguish SSH key exchange from classical SSH host-key signatures.
 ```
 
 ### Verify the agent’s receipts
 
 - **Right OpenSSL subcommand:** ML-DSA hashes internally per FIPS 204, so `openssl dgst -verify` fails; verify with `openssl pkeyutl -verify -rawin`.
 - **Nonzero exit status triage:** Confirm the agent distinguishes `Signature Verification Failure` (tampered/wrong artifact) from an operational error like a missing file or unreadable key.
-- **On-disk PEM ground truth:** Every reported key type (`ECDSA-P384`, `RSA-3072`, `ML-DSA-87`) should trace back to `openssl x509` / `openssl pkey` output, and OpenSSH status should come from effective config (`sudo sshd -T`), not raw `sshd_config` lines.
+- **On-disk PEM ground truth:** Every reported key type (`ECDSA-P384`, `RSA-3072`, `ML-DSA-87`) should trace back to `openssl x509` / `openssl pkey` output, and SSH findings should keep key exchange (`kexalgorithms`) separate from host-key signatures (`hostkeyalgorithms`) using effective config (`sudo sshd -T`), not raw `sshd_config` lines.
 
 ---
 
@@ -81,7 +81,7 @@ Verify a PQC-signed release artifact and audit on-disk keys without trusting alg
 | Mistake | Why it happens | Quick check to catch it |
 | --- | --- | --- |
 | Calling AES-256 "quantum-safe" | Confuses symmetric data encryption with asymmetric key exchange | Check `Peer Temp Key` vs. `Negotiated TLS1.3 group` in `s_client -brief` |
-| Dropping classical fallback | Hardens `ssl_ecdh_curve` to hybrid-only, breaking legacy clients | Run `openssl s_client -connect <host>:443 -tls1_3 -brief -groups secp384r1 </dev/null` |
+| Dropping classical fallback | Hardens `ssl_ecdh_curve` to hybrid-only, breaking legacy clients | Run `openssl s_client -connect <host>:443 -tls1_3 -brief -groups <classical> </dev/null` matching the configured fallback curve |
 | Editing nginx without reloading | Edits `/etc/nginx/conf.d/*.conf` and greps the file as "proof" | Require `sudo nginx -t && sudo nginx -s reload` plus a fresh live `s_client` probe |
 | Running `openssl dgst` on ML-DSA | Treats FIPS 204 like RSA/ECDSA hash-then-sign | Require `openssl pkeyutl -verify -pubin -rawin` and exact exit status |
 | Trusting a tracker’s algorithm column | Summarizes CSV/ticket metadata without reading files on disk | Require `openssl x509` / `openssl pkey` output for each PEM path and `sudo sshd -T` for SSH |
