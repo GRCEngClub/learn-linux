@@ -47,16 +47,42 @@ cleanup: |
   rm -rf /srv/pqc-tls /root/pqc-tls
   rm -f /home/user/evidence/pqc-tls-{before,after}.txt
 steps:
-  - text: From `/srv/pqc-tls/`, run `./handshake baseline`. Read the peer's temporary key and save the full report to `~/evidence/pqc-tls-before.txt`.
+  - text: Capture the original connection. Save the full report to `~/evidence/pqc-tls-before.txt`.
+    walkthrough:
+      - Run `cd /srv/pqc-tls` and `cat handshake`. The next two commands are excerpts. The script supplies their variables, waits for the server and cleans up after one connection.
+      - |
+        **Read the server command.** Port `0` asks Linux for a free port on loopback. The baseline fixes `$group` to `secp384r1`. The certificate and private key identify the portal.
+        ```sh
+        openssl s_server -accept 127.0.0.1:0 -www -naccept 1 -tls1_3 \
+          -groups "$group" -ciphersuites TLS_AES_256_GCM_SHA384 \
+          -cert portal.pem -key portal.key > "$log" 2>&1 &
+        ```
+      - |
+        **Read the client command.** The script gets `$addr` from the server’s `ACCEPT` line. The client offers two groups. `-servername` requests the portal. `-CAfile` supplies the trust anchor and `-verify_hostname` checks the name. `-verify_return_error` makes verification errors fatal.
+        ```sh
+        timeout 10 openssl s_client -connect "$addr" -tls1_3 -brief \
+          -groups SecP384r1MLKEM1024:secp384r1 -servername portal.example.org \
+          -CAfile portal.pem -verify_hostname portal.example.org -verify_return_error </dev/null 2>&1
+        ```
+      - >-
+        **Run `./handshake baseline`.** First, `openssl x509` prints the SHA-256 fingerprint of the local `portal.pem`. Check `Verification: OK` and `Verified peername: portal.example.org`. The line `Peer Temp Key: ECDH, secp384r1, 384 bits` shows the endpoints chose classical key exchange despite the hybrid offer.
     check: diff -q /root/pqc-tls/before /home/user/evidence/pqc-tls-before.txt
     hints:
-      - The baseline uses the original group even after an edit. Look for `Peer Temp Key` in the output.
-      - "Use `tee` to read the report and save it at the same time."
+      - Run `bash -x ./handshake baseline` to see the expanded commands, including the port Linux picked.
+      - The script sends the client’s brief report to standard output with `2>&1`. Pipe the script to `tee` to see and save that report.
       - "./handshake baseline | tee FILE"
     answer: |
       cd /srv/pqc-tls
       ./handshake baseline | tee ~/evidence/pqc-tls-before.txt
-  - text: Change `/srv/pqc-tls/groups` to offer only the hybrid group combining P-384 and ML-KEM-1024. Use the exact name from OpenSSL's TLS 1.3 group list.
+  - text: Configure `/srv/pqc-tls/groups` to allow only the hybrid group combining P-384 and ML-KEM-1024.
+    walkthrough:
+      - Run `cat /srv/pqc-tls/groups` to see the server’s `-groups` value on a normal run. The client already offers both choices, so keep its command unchanged.
+      - |
+        **Find the exact name.** List TLS 1.3 groups one per line. Look for a single entry containing both the P-384 curve and ML-KEM-1024. They contribute to the same shared secret.
+        ```sh
+        openssl list -tls-groups -tls1_3 | tr ':' '\n'
+        ```
+      - Replace the file’s contents with that one name and read it back. Two names separated by a colon allow alternatives, including a possible classical fallback. You need a new connection to prove what the endpoints used.
     check: |
       test "$(cat /srv/pqc-tls/groups)" = SecP384r1MLKEM1024 || { echo "Use a single hybrid group. The lab permits no classical fallback."; exit 1; }
     hints:
@@ -65,8 +91,18 @@ steps:
       - "printf '%s\\n' GROUP > /srv/pqc-tls/groups"
     answer: |
       openssl list -tls-groups -tls1_3 | tr ':' '\n' | grep -Fx SecP384r1MLKEM1024 > /srv/pqc-tls/groups
-  - text: >-
-      Run `./handshake` with the new settings. Confirm `Verification: OK` and the negotiated hybrid group, then save the complete report to `~/evidence/pqc-tls-after.txt`.
+  - text: Make a fresh connection. Save the complete report to `~/evidence/pqc-tls-after.txt` and compare it with the original.
+    walkthrough:
+      - Run `./handshake` in `/srv/pqc-tls` without `baseline`. This time the server reads `groups`. Save the fingerprint and the entire client report. This probe stops at the handshake, before any application request.
+      - >-
+        **Check the peer first.** Require `Protocol version: TLSv1.3`, `Verification: OK` and `Verified peername: portal.example.org`. Stop if verification fails. A group name alone cannot tell you who answered.
+      - |
+        **Compare both reports.** A difference is expected. In `diff` output, `-` marks the old line and `+` marks its replacement.
+        ```sh
+        diff -u ~/evidence/pqc-tls-before.txt ~/evidence/pqc-tls-after.txt
+        ```
+      - >-
+        **Identify the change.** The old `Peer Temp Key` line should give way to `Negotiated TLS1.3 group: SecP384r1MLKEM1024`. That line proves hybrid key establishment for this connection. The fingerprint, AES-256-GCM cipher and ECDSA signature type should stay the same. Certificate authentication still needs its own migration.
     check: |
       cd /srv/pqc-tls
       test -s /home/user/evidence/pqc-tls-after.txt
@@ -88,16 +124,17 @@ warnings:
   - check: cd /srv/pqc-tls && sha256sum -c --quiet /root/pqc-tls/inputs.sha256
     text: The test helper or portal credentials changed. Edit only `groups` and keep the private key out of your evidence.
 ---
-The portal already uses TLS 1.3 and AES-256-GCM. The change ticket asks for hybrid key establishment under RFC 10024. Prove what the client and server actually negotiated.
-
-The `handshake` helper in `/srv/pqc-tls/` starts a one-connection OpenSSL server on loopback, checks its certificate and hostname, and prints the client's report. You can read the script with `cat handshake`. Only the server's group setting should change.
+The portal already encrypts traffic with AES-256-GCM over TLS 1.3. The change ticket calls for hybrid key establishment under RFC 10024. Prove how the endpoints agreed on keys before and after the change. Only the server’s group setting should change.
 
 <!-- answer -->
 ```sh
 cd /srv/pqc-tls
+cat handshake
 ./handshake baseline | tee ~/evidence/pqc-tls-before.txt
 openssl list -tls-groups -tls1_3 | tr ':' '\n' | grep -Fx SecP384r1MLKEM1024 > groups
+cat groups
 ./handshake | tee ~/evidence/pqc-tls-after.txt
+diff -u ~/evidence/pqc-tls-before.txt ~/evidence/pqc-tls-after.txt || test "$?" -eq 1
 ```
 
 The new group combines ephemeral P-384 ECDH with ML-KEM-1024. AES-256-GCM still protects the data, and the same ECDSA certificate authenticates the portal. The certificate and its trust chain remain a separate migration task.

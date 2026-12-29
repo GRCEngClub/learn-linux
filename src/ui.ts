@@ -9,6 +9,7 @@ import type { Engine } from "./engine.ts";
 import { ctx, ProgressDoc, read, type Progress } from "./store.ts";
 import { LEARNER } from "./target.ts";
 import { elapsedMs, firstOpen } from "./tasks.ts";
+import { drillTooltips } from "./tooltips.ts";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const inline = (s: string) =>
@@ -38,6 +39,7 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 const levelLabel = { beginner: "beginner", practitioner: "practitioner" } as const;
+const gradedUnit = (d: Drill) => d.steps.some(s => s.walkthrough) ? "checkpoint" : "step";
 
 // Lucide line icons (lucide.dev, ISC), inlined so the page makes no CDN requests.
 const ICONS = {
@@ -63,6 +65,7 @@ export class UI {
   private catalogQuery = "";
   private catalogLevel = "";
   private main = document.getElementById("main")!;
+  private tooltips = drillTooltips(this.main);
   private termHost = document.getElementById("terminal")!;
   private terminalSize = document.querySelector<HTMLSelectElement>("#terminal-text-size")!;
   private instructionsButton = document.getElementById("show-instructions")!;
@@ -258,6 +261,7 @@ export class UI {
   // ─── actions ───────────────────────────────────────────────────────────
 
   private setPanel(panel: "instructions" | "terminal") {
+    this.tooltips.close();
     document.body.dataset.panel = panel;
     this.instructionsButton.setAttribute("aria-pressed", String(panel === "instructions"));
     this.terminalButton.setAttribute("aria-pressed", String(panel === "terminal"));
@@ -379,6 +383,7 @@ export class UI {
   // ─── views ─────────────────────────────────────────────────────────────
 
   private draw() {
+    this.tooltips.close();
     document.body.dataset.view = this.view;
     if (this.view === "home") this.drawCatalog();
     else this.drawDrill();
@@ -386,11 +391,21 @@ export class UI {
   }
 
   private drawDrill() {
+    const previous = this.main.querySelector<HTMLElement>(".walkthrough")?.dataset.step;
     const active = document.activeElement;
     const button = active instanceof HTMLButtonElement && this.main.contains(active) ? active : null;
     const priorAction = button?.dataset.act ??
       (active instanceof HTMLElement && this.main.contains(active) ? active.dataset.drillFocus : undefined);
     this.main.innerHTML = this.drillView();
+    this.tooltips.annotate();
+    // Check is below the instructions. Start the new walkthrough at its heading.
+    const guide = this.main.querySelector<HTMLElement>(".walkthrough");
+    if (guide && previous !== undefined && guide.dataset.step !== previous) {
+      const heading = this.main.querySelector<HTMLElement>(".step-position")!;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
+      return;
+    }
     if (!priorAction) return;
 
     // Progress commits replace the panel. Keep the keyboard at the action the learner just used.
@@ -525,11 +540,12 @@ export class UI {
         : `<div class="actions"><button class="primary" data-act="reveal">Show the answer</button></div>`}`;
     }
     const cur = firstOpen(p.passed);
+    const unit = gradedUnit(d);
     const complete = cur === d.steps.length;
     const steps = d.steps.map((s, i) => {
       const state = p.passed[i] ? "passed" : i === cur ? "current" : "todo";
       const current = state === "current";
-      const label = state === "passed" ? "Done" : current ? "Current step" : "Upcoming step";
+      const label = state === "passed" ? "Done" : current ? `Current ${unit}` : `Upcoming ${unit}`;
       const hints = p.hints.filter((h) => h.step === i).sort((a, b) => a.level - b.level);
       const shown = new Set(hints.map((h) => h.level));
       const nextHint = [1, 2, 3].find(level => s.hints[level - 1] && !shown.has(level));
@@ -539,11 +555,14 @@ export class UI {
       return `<li class="step ${state}" ${current ? 'aria-current="step"' : ""}>
         <span class="state" role="img" aria-label="${label}">${state === "passed" ? icon("check") : ""}</span>
         <div>
-          ${current ? `<div class="step-position">Step ${i + 1} of ${d.steps.length}</div>` : ""}
+          ${current ? `<h2 class="step-position" tabindex="-1">${unit === "checkpoint" ? "Checkpoint" : "Step"} ${i + 1} of ${d.steps.length}</h2>` : ""}
           <div class="step-text">${inline(s.text)}</div>
+          ${current && s.walkthrough ? `<ol class="walkthrough" data-step="${i}" aria-label="Verification steps">
+            ${s.walkthrough.map(part => `<li>${md(part)}</li>`).join("")}
+          </ol>` : ""}
           ${needsWork ? `<div class="step-feedback">${check.output
             ? `<details class="output"><summary>Check failed · View output</summary><pre>${esc(check.output)}</pre></details>`
-            : "Check failed. Review this step’s requirements, update your work in the terminal, and check again."}</div>` : ""}
+            : "Check failed. Review the requirements, update your work in the terminal, and check again."}</div>` : ""}
           ${hints.map((h) => `<div class="hint ${h.level === 4 ? "answer" : ""}"><span class="hint-level">${h.level === 4 ? "Answer" : `Hint ${h.level}`}</span>${h.level >= 3 ? `<pre class="code">${esc(h.text)}</pre>` : inline(h.text)}</div>`).join("")}
           ${current && (nextHint || canShowAnswer) ? `<div class="step-help">
             ${nextHint ? `<button class="small" data-act="hint" data-level="${nextHint}">Show hint ${nextHint}</button>` : ""}
@@ -555,14 +574,14 @@ export class UI {
       </li>`;
     }).join("");
     const warnings = (p.lastCheck?.warnings ?? []).map((w) => `<div class="warning">${icon("alert")}<div>${inline(w)}</div></div>`).join("");
-    const checked = p.lastCheck ? `<span class="checked" role="status">${p.passed.filter(Boolean).length}/${d.steps.length} steps passed · checked ${new Date(p.lastCheck.at).toLocaleTimeString()}</span>` : "";
+    const checked = p.lastCheck ? `<span class="checked" role="status">${p.passed.filter(Boolean).length}/${d.steps.length} ${unit}s passed · checked ${new Date(p.lastCheck.at).toLocaleTimeString()}</span>` : "";
 
     return `${head}
       <div class="timer"><span class="figure"><span id="clock">${clock(elapsedMs(p))}</span> / ${clock(d.targetSeconds * 1000)}</span>
         <button class="link" data-act="pause">${p.pausedAt ? `${icon("play")}Resume clock` : `${icon("pause")}Pause clock`}</button></div>
       ${p.error ? `<div class="warning">${icon("alert")}<div>${esc(p.error)}</div></div>` : ""}
       <div class="task">${md(d.task)}</div>
-      <ol class="steps" aria-label="Drill steps">${steps}</ol>
+      <ol class="steps" aria-label="Drill ${unit}s">${steps}</ol>
       ${warnings}
       <div class="actions">
         <button class="primary" data-act="check" ${p.checking || complete ? "disabled" : ""}>${complete ? "Finishing…" : p.checking ? "Checking…" : "Check"}</button>
@@ -574,13 +593,14 @@ export class UI {
   private doneView(d: Drill) {
     const r = this.lastResult(d.id);
     if (!r) return "";
+    const units = gradedUnit(d) + "s";
     const why = r.pass
-      ? `All ${r.steps} steps passed in ${clock(r.seconds * 1000)}${r.maxHint ? ` with hints up to level ${r.maxHint}` : " with no hints"}.`
+      ? `All ${r.steps} ${units} passed in ${clock(r.seconds * 1000)}${r.maxHint ? ` with hints up to level ${r.maxHint}` : " with no hints"}.`
       : r.answerShown
         ? "You looked at the answer, so this one counts as a miss. That is fine: it comes back tomorrow."
         : r.stepsPassed === r.steps
-          ? `All steps passed, but in ${clock(r.seconds * 1000)}, over the ${clock(d.targetSeconds * 1000)} target. It comes back tomorrow.`
-          : `${r.stepsPassed} of ${r.steps} steps passed. It comes back tomorrow.`;
+          ? `All ${units} passed, but in ${clock(r.seconds * 1000)}, over the ${clock(d.targetSeconds * 1000)} target. It comes back tomorrow.`
+          : `${r.stepsPassed} of ${r.steps} ${units} passed. It comes back tomorrow.`;
     const review = this.p.reviews[d.id];
     const next = review ? ` Next review: ${new Date(review.dueAt).toLocaleDateString()}.` : "";
     const nextDrill = this.engine.drills[this.engine.drills.indexOf(d) + 1];

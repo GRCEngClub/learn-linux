@@ -136,10 +136,12 @@ export const DrillAttempt = defineTask<AttemptIn, AttemptState, { pass: boolean 
       const warns = all.slice(drill.steps.length);
       await runtime.commit(async (tx) => {
         const q = (await tx.doc(ProgressDoc)) as unknown as Progress;
+        const attempted = firstOpen(q.passed);
         q.passed = q.passed.map((was, i) => was || results[i].ok); // steps stay ticked
         q.lastCheck = {
           at: runtime.now(),
-          results: results.map((r, i) => ({ step: i, pass: r.ok, output: lastLines(r.output) })),
+          // Grade every step, but don't greet a newly opened step with a failure.
+          results: results.slice(0, attempted + 1).map((r, i) => ({ step: i, pass: r.ok, output: lastLines(r.output) })),
           warnings: drill.warnings.filter((_, i) => !warns[i].ok).map((w) => w.text),
         };
         q.checking = false;

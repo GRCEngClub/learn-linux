@@ -39,6 +39,26 @@ What the learner reads: the control, the situation, the goal. Use `backticks` fo
 The full solution, shown at the end of the drill (and as the answer to the last step).
 ```
 
+## Walkthroughs and tooltips
+
+Give a graded step an optional `walkthrough` when the learner needs to interpret several observations.
+Each item appears in order under the active checkpoint. Use the same Markdown as the task, including
+fenced command examples. Explain what to inspect, why it matters, what a successful result looks like
+and where the evidence stops. Leave the full solution in `answer`.
+
+```yaml
+walkthrough:
+  - Run `openssl version` to identify the build on this machine.
+  - Run `openssl list -tls-groups -tls1_3` to see which groups it supports.
+  - Compare the list with a client report to find out which group a connection actually used.
+```
+
+The first occurrence of a glossary term in the displayed instructions, hints or worked answer gets
+a dotted underline. Hover, focus or tap it to read the definition. Escape dismisses it. Add aliases
+and their shared explanation in `src/glossary.ts`. Keep commands and operators in `shell` so ordinary
+prose like “find the file” stays plain. A definition should explain the term without revealing a
+solution. Neither walkthroughs nor tooltips count as hints.
+
 ## Who runs what
 
 | Script | Runs as | Notes |

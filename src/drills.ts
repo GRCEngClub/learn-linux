@@ -44,6 +44,7 @@ export type Level = "beginner" | "practitioner";
 
 export interface Step {
   text: string;
+  walkthrough?: string[];
   check: string;
   hints: string[];
   answer?: string;
@@ -92,7 +93,12 @@ export function parseDrill(source: string, file: string, distro?: Distro): Drill
 
   let steps: Step[] = (fm.steps ?? []).map((s: any, i: number) => {
     if (!s.text || !s.check) throw new Error(`${file}: step ${i + 1} needs text and check`);
-    return { text: String(s.text), check: String(s.check), hints: (s.hints ?? []).map(String), answer: s.answer && String(s.answer) };
+    const walkthrough = s.walkthrough;
+    if (walkthrough !== undefined && (!Array.isArray(walkthrough) || !walkthrough.length ||
+      walkthrough.some((part) => typeof part !== "string" || !part.trim()))) {
+      throw new Error(`${file}: step ${i + 1} walkthrough must be a list of non-empty strings`);
+    }
+    return { text: String(s.text), walkthrough, check: String(s.check), hints: (s.hints ?? []).map(String), answer: s.answer && String(s.answer) };
   });
   if (steps.length === 0 && fm.type === "task") {
     if (!fm.check) throw new Error(`${file}: a task needs check or steps`);
